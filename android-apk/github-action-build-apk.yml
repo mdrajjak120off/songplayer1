@@ -1,0 +1,106 @@
+# SonicTube — GitHub Actions Workflow to Build Debug APK
+#
+# HOW TO USE:
+#   Move or copy this file into:
+#     .github/workflows/build-apk.yml
+#   Then push to main/master (or run it manually from the Actions tab).
+#   The compiled APK will be available under Artifacts as "SonicTube-debug-apk".
+
+name: Build SonicTube Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android-apk/android/**/*.gradle*', 'android-apk/android/**/gradle-wrapper.properties', 'android-apk/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Install root web app dependencies & build dist/
+        run: |
+          npm install
+          npm run build
+
+      - name: Install Capacitor dependencies inside android-apk/
+        working-directory: android-apk
+        run: npm install
+
+      - name: Initialize Android platform (if missing) & sync web build
+        working-directory: android-apk
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Add media & background playback permissions to AndroidManifest.xml
+        working-directory: android-apk
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "FOREGROUND_SERVICE_MEDIA_PLAYBACK" "$MANIFEST"; then
+            python3 - <<'PY'
+          path = "android/app/src/main/AndroidManifest.xml"
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+          perms = [
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
+          ]
+          missing = [p for p in perms if p.strip() not in content]
+          if missing:
+              block = "\n".join(missing) + "\n"
+              content = content.replace("<application", block + "    <application", 1)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+          PY
+          fi
+
+      - name: Build Debug APK with Gradle
+        working-directory: android-apk/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload app-debug.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicTube-debug-apk
+          path: android-apk/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

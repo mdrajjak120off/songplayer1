@@ -1,0 +1,3144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0d10" />
+  <title>SongPlay — Music Player</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Outfit:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg: #0c0d10;
+      --surface: #15171c;
+      --surface-hover: #1c1f26;
+      --surface-elevated: rgba(16, 18, 22, 0.94);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f2f3f5;
+      --text-muted: #9ca3af;
+      --text-dim: #6b7280;
+      --accent: #1ed760;
+      --accent-hover: #1fdf64;
+      --accent-ink: #07110a;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+      --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Sticky Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(12, 13, 16, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 20px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #fff;
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tab-btn {
+      min-height: 40px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms, color 150ms;
+    }
+
+    .tab-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .tab-btn.active {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.11);
+    }
+
+    /* Main Content */
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 24px 20px 124px;
+    }
+
+    /* Search & Region Row */
+    .search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1 1 320px;
+      max-width: 680px;
+    }
+
+    .search-box svg.icon-search {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 48px;
+      padding: 0 92px 0 44px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #17191f;
+      font-size: 15px;
+      color: #fff;
+      transition: border-color 150ms;
+    }
+
+    .search-input::placeholder { color: var(--text-dim); }
+    .search-input:focus {
+      outline: none;
+      border-color: rgba(30, 215, 96, 0.65);
+    }
+
+    .search-submit {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 36px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 999px;
+      background: #fff;
+      color: #0c0d10;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 150ms;
+    }
+
+    .search-submit:hover { background: #e5e7eb; }
+
+    .region-select {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #17191f;
+      color: #e5e7eb;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 0 18px;
+      scrollbar-width: none;
+    }
+
+    .chips::-webkit-scrollbar { display: none; }
+
+    .chip {
+      min-height: 34px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: #181a20;
+      color: #d1d5db;
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 150ms, color 150ms;
+    }
+
+    .chip:hover { background: #23262f; color: #fff; }
+    .chip.active { background: #fff; color: #0c0d10; }
+
+    /* Section Header */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(24px, 3vw, 32px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .section-meta {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .section-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      min-height: 38px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 150ms;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-ghost {
+      min-height: 38px;
+      padding: 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      color: #e5e7eb;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 150ms;
+    }
+
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.1); }
+
+    .layout-toggle {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 10px;
+      background: #17191f;
+      border: 1px solid var(--border);
+    }
+
+    .layout-btn {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .layout-btn.active {
+      background: rgba(255, 255, 255, 0.13);
+      color: #fff;
+    }
+
+    /* Songs Grid & List */
+    .song-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 18px;
+    }
+
+    .song-card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      padding: 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      transition: background 160ms, transform 160ms;
+    }
+
+    .song-card:hover { background: var(--surface-hover); }
+    .song-card.playing {
+      background: #1b221e;
+      box-shadow: inset 0 0 0 1px rgba(30, 215, 96, 0.38);
+    }
+
+    .thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: #101216;
+      margin-bottom: 11px;
+    }
+
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 280ms ease;
+    }
+
+    .song-card:hover .thumb-wrap img { transform: scale(1.03); }
+
+    .duration-badge {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.78);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+    }
+
+    .play-fab {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 160ms, transform 160ms;
+    }
+
+    .song-card:hover .play-fab,
+    .song-card.playing .play-fab {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .card-meta { flex: 1; min-width: 0; }
+
+    .card-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--text);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .song-card.playing .card-title,
+    .song-row.playing .row-title { color: var(--accent); }
+
+    .card-sub {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* List Layout */
+    .song-list {
+      background: #14161b;
+      border-radius: var(--radius-lg);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .song-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: background 150ms;
+    }
+
+    .song-row:hover { background: rgba(255, 255, 255, 0.05); }
+    .song-row.playing { background: rgba(255, 255, 255, 0.08); }
+
+    .row-index {
+      width: 24px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-dim);
+      flex-shrink: 0;
+    }
+
+    .row-thumb {
+      width: 72px;
+      height: 42px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #101216;
+      flex-shrink: 0;
+    }
+
+    .row-meta { flex: 1; min-width: 0; }
+
+    .row-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-sub {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-dur {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 150ms, color 150ms;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+
+    .icon-btn.active {
+      color: var(--accent);
+      background: rgba(30, 215, 96, 0.12);
+    }
+
+    .icon-btn.heart-on { color: var(--accent); }
+
+    /* Loading / Notice / Empty States */
+    .state-center {
+      padding: 72px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-muted);
+    }
+
+    .spinner {
+      width: 30px;
+      height: 30px;
+      border: 3px solid rgba(255, 255, 255, 0.12);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 750ms linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .notice-card {
+      max-width: 680px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+    }
+
+    .notice-card h2 {
+      margin: 0 0 8px;
+      font-family: var(--font-display);
+      font-size: 20px;
+    }
+
+    .notice-card p {
+      margin: 0 0 12px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #d1d5db;
+    }
+
+    .notice-code {
+      margin: 12px 0 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #0c0d10;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--accent);
+      overflow-x: auto;
+    }
+
+    /* Persistent Expandable Video Container */
+    .video-dock {
+      position: fixed;
+      z-index: 35;
+      transition: opacity 180ms ease;
+    }
+
+    .video-dock.hidden {
+      bottom: -9999px;
+      left: -9999px;
+      width: 200px;
+      height: 200px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .video-dock.mini {
+      right: 16px;
+      bottom: 92px;
+      width: min(340px, calc(100vw - 24px));
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: #121419;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .video-dock.expanded {
+      inset: 0;
+      z-index: 60;
+      background: rgba(9, 10, 13, 0.96);
+      backdrop-filter: blur(20px);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .video-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #14171d;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .video-bar-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .video-stage {
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      background: #000;
+    }
+
+    .video-dock.expanded .video-stage-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 20px 104px;
+      min-height: 0;
+    }
+
+    .video-dock.expanded .video-stage {
+      max-width: 1040px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+    }
+
+    .video-dock.hidden .video-bar,
+    .video-dock.mini .expanded-only,
+    .video-dock.expanded .mini-only {
+      display: none;
+    }
+
+    /* Queue Drawer */
+    .queue-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      justify-content: flex-end;
+    }
+
+    .queue-backdrop.open { display: flex; }
+
+    .queue-drawer {
+      width: 100%;
+      max-width: 380px;
+      height: 100%;
+      background: #121418;
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .queue-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .queue-items {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+    }
+
+    /* Fixed Bottom Player Bar */
+    .player-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: var(--surface-elevated);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+      padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+    }
+
+    .player-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      width: 30%;
+      max-width: 340px;
+    }
+
+    .np-thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #181b21;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .np-text { min-width: 0; flex: 1; }
+
+    .np-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .np-channel {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .controls-col {
+      flex: 1;
+      max-width: 540px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .play-main {
+      width: 42px;
+      height: 42px;
+      border: 0;
+      border-radius: 50%;
+      background: #fff;
+      color: #0c0d10;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 140ms;
+    }
+
+    .play-main:hover { transform: scale(1.06); }
+
+    .seek-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .time-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      min-width: 36px;
+    }
+
+    .time-label.right { text-align: right; }
+
+    .range-input {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 4px;
+    }
+
+    .right-controls {
+      width: 30%;
+      max-width: 340px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .vol-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 118px;
+    }
+
+    .wake-label {
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      padding: 0 10px;
+      height: 34px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .wake-label:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .wake-label.active { background: rgba(30, 215, 96, 0.14); color: var(--accent); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 98px;
+      transform: translateX(-50%);
+      z-index: 70;
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: #1f222a;
+      border: 1px solid var(--border-strong);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #fff;
+      white-space: nowrap;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      display: none;
+    }
+
+    .toast.show { display: block; }
+
+    .pull-indicator {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      overflow: hidden;
+      transition: height 140ms ease;
+    }
+
+    .pull-indicator.visible { display: flex; }
+
+    .load-more-wrap {
+      display: flex;
+      justify-content: center;
+      margin-top: 22px;
+    }
+
+    .home-section {
+      margin-bottom: 44px;
+    }
+
+    /* Admin Picks horizontal shelf */
+    .admin-row {
+      display: flex;
+      gap: 16px;
+      overflow-x: auto;
+      padding: 4px 2px 12px;
+      scroll-snap-type: x proximity;
+      scrollbar-width: thin;
+      scrollbar-color: #2c303a transparent;
+    }
+
+    .admin-card {
+      flex: 0 0 218px;
+      scroll-snap-align: start;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      cursor: pointer;
+      transition: background 180ms ease, transform 180ms ease, border-color 180ms ease;
+    }
+
+    .admin-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .admin-card.playing {
+      border-color: rgba(30, 215, 96, 0.45);
+      background: #191d22;
+    }
+
+    .yt-open-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 140ms, border-color 140ms, background 140ms;
+    }
+
+    .yt-open-btn:hover {
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .yt-open-btn[hidden] { display: none; }
+
+    .direct-audio-notice {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 20px;
+      text-align: center;
+      background: #0d1014;
+      color: var(--text-primary);
+    }
+
+    .direct-audio-notice.active { display: flex; }
+
+    .settings-btn {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms, border-color 140ms;
+    }
+
+    .settings-btn:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(255, 255, 255, 0.26);
+    }
+
+    /* Settings Modal */
+    .settings-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .settings-backdrop.open { display: flex; }
+
+    .settings-modal {
+      width: 100%;
+      max-width: 540px;
+      max-height: 86vh;
+      overflow-y: auto;
+      background: #121419;
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .settings-head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      background: #121419;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .settings-head h2 {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .settings-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .settings-section h3 {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .settings-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      line-height: 1.45;
+    }
+
+    .status-list {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg-card);
+      overflow: hidden;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 14px;
+      font-size: 13px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .status-row:last-child { border-bottom: 0; }
+
+    .status-key { color: var(--text-muted); }
+
+    .status-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      text-align: right;
+    }
+
+    .local-upload-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: #1a1d24;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .local-upload-btn:hover { background: #232732; }
+
+    .local-track-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .local-track-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    .local-track-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .local-track-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .local-track-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    @media (max-width: 860px) {
+      .seek-row, .vol-wrap, .wake-label, .row-dur { display: none; }
+      .now-playing { width: auto; flex: 1; }
+      .controls-col { flex: 0 0 auto; }
+      .right-controls { width: auto; }
+      .container { padding-bottom: 108px; }
+    }
+
+    @media (max-width: 520px) {
+      .topbar-inner { padding: 0 12px; gap: 10px; }
+      .tab-btn { padding: 0 11px; font-size: 13px; }
+      .brand { font-size: 17px; }
+      .song-grid { grid-template-columns: 1fr; }
+      .admin-card { flex: 0 0 186px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#home" class="brand" id="brandLink">
+        <span class="brand-icon" aria-hidden="true">▶</span>
+        SongPlay
+      </a>
+      <nav class="tabs" aria-label="Primary">
+        <button type="button" class="tab-btn active" data-tab="home">Home</button>
+        <button type="button" class="tab-btn" data-tab="favorites">Favorites</button>
+        <button type="button" class="tab-btn" data-tab="history">History</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="container" id="mainContainer">
+    <div class="pull-indicator" id="pullIndicator" role="status" aria-live="polite"></div>
+
+    <form class="search-row" id="searchForm">
+      <div class="search-box">
+        <svg class="icon-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Search songs, artists, or movies..."
+          aria-label="Search songs, artists, or movies"
+        />
+        <button type="submit" class="search-submit">Search</button>
+      </div>
+      <select id="regionSelect" class="region-select" aria-label="Region setting (default BD)">
+        <option value="BD">Bangladesh (BD)</option>
+        <option value="IN">India (IN)</option>
+        <option value="US">United States (US)</option>
+        <option value="GB">United Kingdom (GB)</option>
+        <option value="CA">Canada (CA)</option>
+        <option value="AU">Australia (AU)</option>
+        <option value="JP">Japan (JP)</option>
+        <option value="KR">South Korea (KR)</option>
+        <option value="BR">Brazil (BR)</option>
+        <option value="DE">Germany (DE)</option>
+        <option value="FR">France (FR)</option>
+      </select>
+      <button type="button" class="settings-btn" id="openSettingsBtn" aria-label="Open Settings">
+        ⚙ Settings
+      </button>
+    </form>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+      <div class="chips" id="chipsRow" style="flex:1;padding-bottom:8px;"></div>
+      <div class="layout-toggle" role="group" aria-label="Layout" style="flex-shrink:0;">
+        <button type="button" class="layout-btn active" id="gridLayoutBtn" title="Grid view" aria-label="Grid view">▦</button>
+        <button type="button" class="layout-btn" id="listLayoutBtn" title="List view" aria-label="List view">≡</button>
+      </div>
+    </div>
+
+    <div id="contentArea"></div>
+  </main>
+
+  <!-- Hidden HTML5 Audio Element for Direct Streams & Local Offline Queue -->
+  <audio id="directAudio" preload="metadata"></audio>
+
+  <!-- Persistent Expandable Privacy-Enhanced YouTube IFrame Container -->
+  <div class="video-dock hidden" id="videoDock">
+    <div class="video-bar">
+      <span class="video-bar-title" id="videoTitle">Now playing</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="yt-open-btn" id="openYoutubeBtn" title="Open on YouTube">Open on YouTube ↗</button>
+        <button type="button" class="icon-btn mini-only" id="expandBtn" title="Expand full screen" aria-label="Expand full screen">⤢</button>
+        <button type="button" class="icon-btn mini-only" id="hideVideoBtn" title="Hide video" aria-label="Hide video">✕</button>
+        <button type="button" class="btn-ghost expanded-only" id="collapseBtn">Collapse</button>
+      </div>
+    </div>
+    <div class="video-stage-wrap">
+      <div class="video-stage">
+        <div id="ytPlayerMount"></div>
+        <div class="direct-audio-notice" id="directAudioNotice">
+          <strong style="font-family:var(--font-display);font-size:15px;">Direct Ad-Free Audio</strong>
+          <span style="font-size:12.5px;color:var(--text-muted);" id="directAudioLabel">Playing via HTML5 audio — bypassing YouTube iframe.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal: Ad-Free Mode Status, Region & Offline Local Audio Queue -->
+  <div class="settings-backdrop" id="settingsBackdrop" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="settings-modal">
+      <div class="settings-head">
+        <h2>Settings</h2>
+        <button type="button" class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">✕</button>
+      </div>
+      <div class="settings-body">
+        <section class="settings-section">
+          <h3>Ad-Free Mode Status</h3>
+          <p class="settings-desc">SongPlay enforces zero third-party UI ads, privacy-enhanced YouTube embeds with annotations disabled, and a client-side popup guard.</p>
+          <div class="status-list">
+            <div class="status-row">
+              <span class="status-key">App UI Ads</span>
+              <span class="status-val">Disabled</span>
+            </div>
+            <div class="status-row">
+              <span class="status-key">Tracker/Annotation Filter</span>
+              <span class="status-val">Active (youtube-nocookie)</span>
+            </div>
+            <div class="status-row">
+              <span class="status-key">Direct Audio / Offline Queue</span>
+              <span class="status-val">100% Ad-Free</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Music Region</h3>
+          <p class="settings-desc">Controls Trending Music and New Songs charts (default Bangladesh · BD).</p>
+          <select id="settingsRegionSelect" class="region-select" style="width:100%;" aria-label="Music region">
+            <option value="BD">Bangladesh (BD)</option>
+            <option value="IN">India (IN)</option>
+            <option value="US">United States (US)</option>
+            <option value="GB">United Kingdom (GB)</option>
+            <option value="CA">Canada (CA)</option>
+            <option value="AU">Australia (AU)</option>
+            <option value="JP">Japan (JP)</option>
+            <option value="KR">South Korea (KR)</option>
+            <option value="BR">Brazil (BR)</option>
+            <option value="DE">Germany (DE)</option>
+            <option value="FR">France (FR)</option>
+          </select>
+        </section>
+
+        <section class="settings-section">
+          <h3>Local Audio Queue (Offline)</h3>
+          <p class="settings-desc">Store MP3, M4A, WAV, or OGG files in IndexedDB on this device. Plays directly via HTML5 audio with lock-screen controls, bypassing YouTube entirely.</p>
+          <label class="local-upload-btn" for="localAudioInput">+ Add Audio Files</label>
+          <input type="file" id="localAudioInput" accept="audio/*" multiple hidden />
+          <div class="local-track-list" id="localTrackList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-over Queue Drawer -->
+  <div class="queue-backdrop" id="queueBackdrop">
+    <aside class="queue-drawer" role="dialog" aria-label="Play queue">
+      <div class="queue-head">
+        <strong style="font-family:var(--font-display);">Play queue (<span id="queueCount">0</span>)</strong>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn-ghost" id="clearQueueBtn" style="min-height:32px;padding:0 10px;">Clear</button>
+          <button type="button" class="icon-btn" id="closeQueueBtn" aria-label="Close queue">✕</button>
+        </div>
+      </div>
+      <div class="queue-items" id="queueItems"></div>
+    </aside>
+  </div>
+
+  <!-- Fixed Bottom Player Bar -->
+  <footer class="player-bar" aria-label="Music player">
+    <div class="player-inner">
+      <div class="now-playing">
+        <img id="npThumb" class="np-thumb" alt="Current song artwork" referrerpolicy="no-referrer" />
+        <div class="np-text">
+          <p class="np-title" id="npTitle">Nothing playing</p>
+          <p class="np-channel" id="npChannel">Choose a song to start</p>
+        </div>
+        <button type="button" class="icon-btn" id="npHeartBtn" title="Favorite" aria-label="Toggle favorite">♡</button>
+      </div>
+
+      <div class="controls-col">
+        <div class="transport">
+          <button type="button" class="icon-btn" id="shuffleBtn" title="Shuffle" aria-label="Toggle shuffle">⇄</button>
+          <button type="button" class="icon-btn" id="prevBtn" title="Previous" aria-label="Previous song">⏮</button>
+          <button type="button" class="play-main" id="playPauseBtn" title="Play / Pause" aria-label="Play or Pause">▶</button>
+          <button type="button" class="icon-btn" id="nextBtn" title="Next" aria-label="Next song">⏭</button>
+          <button type="button" class="icon-btn" id="repeatBtn" title="Repeat: Off" aria-label="Cycle repeat mode">↻</button>
+        </div>
+        <div class="seek-row">
+          <span class="time-label right" id="currentTimeEl">0:00</span>
+          <input type="range" class="range-input" id="seekSlider" min="0" max="100" step="0.5" value="0" aria-label="Seek bar" />
+          <span class="time-label" id="durationEl">0:00</span>
+        </div>
+      </div>
+
+      <div class="right-controls">
+        <button type="button" class="wake-label" id="wakeLockBtn" title="Keep screen on">☀ Keep screen on</button>
+        <button type="button" class="icon-btn" id="toggleVideoBtn" title="Show / Hide video" aria-label="Toggle video">⌃</button>
+        <button type="button" class="icon-btn" id="openQueueBtn" title="Queue" aria-label="Open queue">☰</button>
+        <div class="vol-wrap">
+          <button type="button" class="icon-btn" id="muteBtn" title="Mute" aria-label="Mute">🔊</button>
+          <input type="range" class="range-input" id="volumeSlider" min="0" max="100" step="1" value="80" aria-label="Volume" />
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* =========================================================================
+     * 1. CONFIGURATION — PASTE YOUR YOUTUBE DATA API v3 KEY BELOW
+     * Get a free key at https://console.cloud.google.com/
+     * Enable "YouTube Data API v3" under APIs & Services -> Library.
+     * ========================================================================= */
+    const YOUTUBE_API_KEY = "PASTE_YOUR_API_KEY_HERE";
+    const YOUTUBE_NOCOOKIE_HOST = "https://www.youtube-nocookie.com";
+    const ADMIN_PICKS_URL = "https://script.google.com/macros/s/AKfycby-08d7_uWUsSJ73kRM_phMbtgcZJe3SM0x_OwXX00qwdMbLjV6yEEDkI5S4O9tMpRT9A/exec";
+    const DEFAULT_REGION_CODE = "BD"; // Default: Bangladesh ("BD"); changeable in Settings
+    const DEFAULT_SEARCH_QUERY = "top hits song";
+    const NEW_SONGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // Refresh New Songs once per day
+
+    const QUICK_GENRES = [
+      "Top Hits", "Pop", "Hip-Hop", "Lo-Fi Beats",
+      "Bollywood Hits", "Rock Classics", "R&B Soul", "Acoustic Chill"
+    ];
+
+    /* =========================================================================
+     * 1B. BUILT-IN POPUP & REDIRECT GUARD (CLIENT-SIDE)
+     * Blocks unexpected external popup tabs while allowing deliberate user taps.
+     * ========================================================================= */
+    let deliberateNavUntil = 0;
+
+    function allowDeliberateExternalNavigation(windowMs = 1500) {
+      deliberateNavUntil = Date.now() + windowMs;
+    }
+
+    (function installPopupGuard() {
+      const nativeOpen = window.open ? window.open.bind(window) : null;
+      if (!nativeOpen) return;
+      window.open = function guardedOpen(url, target, features) {
+        if (Date.now() <= deliberateNavUntil) {
+          return nativeOpen(url, target, features);
+        }
+        return null;
+      };
+    })();
+
+    /* =========================================================================
+     * 2. STATE, LOCALSTORAGE & INDEXEDDB LOCAL AUDIO QUEUE
+     * ========================================================================= */
+    const STORAGE_FAVS = "songplay_favorites_v1";
+    const STORAGE_HIST = "songplay_history_v1";
+    const STORAGE_PREFS = "songplay_prefs_v1";
+    const STORAGE_NEW_CACHE = "songplay_new_songs_cache_v1";
+    const STORAGE_ADMIN_CACHE = "songplay_admin_picks_cache_v1";
+    const LOCAL_DB_NAME = "songplay_local_audio_db";
+    const LOCAL_DB_STORE = "tracks";
+
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function saveJSON(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    }
+
+    function openAudioDb() {
+      return new Promise((resolve, reject) => {
+        if (!("indexedDB" in window)) {
+          reject(new Error("IndexedDB unavailable"));
+          return;
+        }
+        const req = indexedDB.open(LOCAL_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(LOCAL_DB_STORE)) {
+            db.createObjectStore(LOCAL_DB_STORE, { keyPath: "id" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbListLocalTracks() {
+      try {
+        const db = await openAudioDb();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(LOCAL_DB_STORE, "readonly");
+          const req = tx.objectStore(LOCAL_DB_STORE).getAll();
+          req.onsuccess = () => {
+            const list = (req.result || []).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+            resolve(list.map(({ blob, ...meta }) => meta));
+          };
+          req.onerror = () => reject(req.error);
+        });
+      } catch {
+        return [];
+      }
+    }
+
+    async function dbSaveLocalFile(file) {
+      const id = `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const title = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim() || "Local Track";
+      const record = {
+        id,
+        title,
+        channelTitle: "Local Offline Audio",
+        mimeType: file.type || "audio/mpeg",
+        sizeBytes: file.size || 0,
+        durationSec: 0,
+        addedAt: Date.now(),
+        blob: file
+      };
+      const db = await openAudioDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(LOCAL_DB_STORE, "readwrite");
+        tx.objectStore(LOCAL_DB_STORE).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      const { blob, ...meta } = record;
+      return meta;
+    }
+
+    async function dbGetLocalBlob(id) {
+      try {
+        const db = await openAudioDb();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(LOCAL_DB_STORE, "readonly");
+          const req = tx.objectStore(LOCAL_DB_STORE).get(id);
+          req.onsuccess = () => resolve(req.result?.blob || null);
+          req.onerror = () => reject(req.error);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    async function dbDeleteLocalTrack(id) {
+      const db = await openAudioDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(LOCAL_DB_STORE, "readwrite");
+        tx.objectStore(LOCAL_DB_STORE).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    const prefs = loadJSON(STORAGE_PREFS, {
+      volume: 80,
+      shuffle: false,
+      repeat: "off",
+      regionCode: DEFAULT_REGION_CODE
+    });
+
+    const cachedAdmin = loadJSON(STORAGE_ADMIN_CACHE, null);
+
+    const state = {
+      tab: "home",
+      layout: "grid",
+      isSearchMode: false,
+      query: "",
+      regionCode: prefs.regionCode || DEFAULT_REGION_CODE,
+      songs: [], // Active search results
+      searchLoading: false,
+      searchError: null,
+      adminPicks: Array.isArray(cachedAdmin?.songs) ? cachedAdmin.songs : [],
+      adminPicksFetchedAt: cachedAdmin?.fetchedAt || null,
+      adminPicksLoading: false,
+      adminPicksError: null,
+      localTracks: [],
+      trendingSongs: [],
+      trendingPageToken: null,
+      trendingLoading: false,
+      trendingLoadingMore: false,
+      trendingError: null,
+      newSongs: [],
+      newSongsPageToken: null,
+      newSongsFetchedAt: null,
+      newLoading: false,
+      newLoadingMore: false,
+      newError: null,
+      favorites: loadJSON(STORAGE_FAVS, []),
+      history: loadJSON(STORAGE_HIST, []),
+      queue: [],
+      currentIndex: -1,
+      isPlaying: false,
+      volume: typeof prefs.volume === "number" ? prefs.volume : 80,
+      muted: false,
+      shuffle: Boolean(prefs.shuffle),
+      repeat: ["off", "all", "one"].includes(prefs.repeat) ? prefs.repeat : "off",
+      videoMode: "hidden", // "hidden" | "mini" | "expanded"
+      wakeLockEnabled: false,
+      wakeLockSentinel: null,
+      consecutiveErrors: 0
+    };
+
+    let ytPlayer = null;
+    let ytReady = false;
+    let pendingVideoId = null;
+    let localObjectUrl = null;
+    let progressTimer = null;
+    let toastTimer = null;
+    let pullStartY = null;
+    let pullDist = 0;
+    let isPullRefreshing = false;
+
+    /* =========================================================================
+     * 3. HELPERS
+     * ========================================================================= */
+    const $ = (id) => document.getElementById(id);
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k.startsWith("on") && typeof v === "function") {
+          node.addEventListener(k.slice(2).toLowerCase(), v);
+        } else if (v !== undefined && v !== null) {
+          node.setAttribute(k, String(v));
+        }
+      }
+      for (const child of children) {
+        if (child) node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+      }
+      return node;
+    }
+
+    function decodeEntities(str) {
+      const doc = new DOMParser().parseFromString(str || "", "text/html");
+      return doc.documentElement.textContent || str || "";
+    }
+
+    function parseIsoDuration(iso) {
+      const m = (iso || "").match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+      if (!m) return 0;
+      return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+    }
+
+    function formatTime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "0:00";
+      const s = Math.floor(sec);
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`;
+    }
+
+    function relativeTime(ts) {
+      if (!ts) return "";
+      const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diff < 60) return "Just now";
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function showToast(msg) {
+      const node = $("toast");
+      node.textContent = msg;
+      node.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => node.classList.remove("show"), 3200);
+    }
+
+    function persistPrefs() {
+      saveJSON(STORAGE_PREFS, {
+        volume: state.volume,
+        shuffle: state.shuffle,
+        repeat: state.repeat,
+        regionCode: state.regionCode
+      });
+    }
+
+    function getCurrentSong() {
+      return state.currentIndex >= 0 && state.currentIndex < state.queue.length
+        ? state.queue[state.currentIndex]
+        : null;
+    }
+
+    function isFavorite(id) {
+      return state.favorites.some((s) => s.id === id);
+    }
+
+    function isDirectAudioUrl(url) {
+      if (typeof url !== "string" || !url.trim()) return false;
+      return /\.(mp3|m4a|aac|ogg|opus|wav|flac|webm)(\?.*)?$/i.test(url.trim());
+    }
+
+    function isDirectSong(song) {
+      return Boolean(song && (song.source === "local" || song.source === "direct"));
+    }
+
+    function formatFileSize(bytes) {
+      if (!bytes) return "Audio";
+      if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    /* =========================================================================
+     * 4. YOUTUBE DATA API v3 — TRENDING, NEW SONGS (DAILY CACHE) & SEARCH
+     * ========================================================================= */
+    function missingKeyError() {
+      return {
+        title: "YouTube API key required",
+        message: "Open songplay.html in a text editor and paste your YouTube Data API v3 key into the constant at the top of the script:",
+        showCode: true
+      };
+    }
+
+    function handleApiHttpError(data) {
+      const reason = data?.error?.errors?.[0]?.reason || "";
+      if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") {
+        return {
+          title: "Daily API quota exceeded",
+          message: "Your YouTube Data API v3 key has reached its daily quota. Please try again after reset or check your Google Cloud Console quota.",
+          showCode: false
+        };
+      }
+      return {
+        title: "Check your YouTube API key",
+        message: decodeEntities(data?.error?.message || "YouTube API rejected this request. Verify your key and ensure YouTube Data API v3 is enabled."),
+        showCode: true
+      };
+    }
+
+    function mapVideoItem(d) {
+      const id = d.id;
+      const sn = d.snippet || {};
+      const thumb = sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+      const thumbHigh = sn.thumbnails?.high?.url || thumb;
+      const sec = d.contentDetails?.duration ? parseIsoDuration(d.contentDetails.duration) : 0;
+      return {
+        id,
+        title: decodeEntities(sn.title || "Untitled Song"),
+        channelTitle: decodeEntities(sn.channelTitle || "Unknown Artist"),
+        thumbnail: thumb,
+        thumbnailHigh: thumbHigh,
+        durationSec: sec,
+        durationLabel: sec > 0 ? formatTime(sec) : "Music"
+      };
+    }
+
+    function mergeUnique(existing, incoming) {
+      const seen = new Set(existing.map((s) => s.id));
+      const out = existing.slice();
+      for (const s of incoming) {
+        if (!seen.has(s.id)) {
+          out.push(s);
+          seen.add(s.id);
+        }
+      }
+      return out;
+    }
+
+    async function enrichWithDetails(items) {
+      const ids = items.map((it) => it.id?.videoId).filter(Boolean);
+      const detailsMap = new Map();
+      if (ids.length > 0) {
+        const dParams = new URLSearchParams({
+          part: "contentDetails,status,snippet",
+          id: ids.join(","),
+          key: YOUTUBE_API_KEY
+        });
+        const dRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?${dParams}`);
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          for (const d of (dData.items || [])) detailsMap.set(d.id, d);
+        }
+      }
+
+      const parsed = [];
+      const seen = new Set();
+      for (const it of items) {
+        const id = it.id?.videoId;
+        if (!id || seen.has(id)) continue;
+        const d = detailsMap.get(id);
+        if (d?.status && d.status.embeddable === false) continue;
+        if (d?.snippet?.categoryId && d.snippet.categoryId !== "10") continue;
+        parsed.push(d ? mapVideoItem(d) : mapVideoItem({ id, snippet: it.snippet || {} }));
+        seen.add(id);
+      }
+      return parsed;
+    }
+
+    // 0. Admin Picks: GET JSON array (follow redirects) + offline localStorage cache
+    async function loadAdminPicks() {
+      if (state.adminPicks.length === 0) state.adminPicksLoading = true;
+      state.adminPicksError = null;
+      renderContent();
+
+      try {
+        const res = await fetch(ADMIN_PICKS_URL, { method: "GET", redirect: "follow" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const raw = await res.json();
+        if (!Array.isArray(raw)) throw new Error("Invalid Admin Picks response");
+
+        const picks = [];
+        const seen = new Set();
+        for (const item of raw) {
+          if (!item || typeof item !== "object") continue;
+          const id = typeof item.id === "string" ? item.id.trim() : String(item.id || "").trim();
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+
+          const candidateUrl = item.audioUrl || item.streamUrl || item.url || "";
+          const directUrl = isDirectAudioUrl(candidateUrl) ? candidateUrl.trim() : "";
+          const thumb = (typeof item.thumbnail === "string" && item.thumbnail.trim())
+            ? item.thumbnail.trim()
+            : `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+
+          picks.push({
+            id,
+            title: decodeEntities(item.title || "Curated Track"),
+            channelTitle: decodeEntities(item.channel || item.channelTitle || "Admin Pick"),
+            thumbnail: thumb,
+            thumbnailHigh: thumb,
+            durationSec: 0,
+            durationLabel: directUrl ? "Ad-Free Stream" : "Admin Pick",
+            source: directUrl ? "direct" : "youtube",
+            audioUrl: directUrl || undefined
+          });
+        }
+
+        state.adminPicks = picks;
+        state.adminPicksFetchedAt = Date.now();
+        saveJSON(STORAGE_ADMIN_CACHE, { songs: picks, fetchedAt: state.adminPicksFetchedAt });
+      } catch {
+        if (state.adminPicks.length === 0) {
+          state.adminPicksError = "Could not load Admin Picks right now.";
+        }
+      } finally {
+        state.adminPicksLoading = false;
+        renderContent();
+      }
+    }
+
+    // 1. Trending Music: videos.list?chart=mostPopular&videoCategoryId=10&regionCode=...
+    async function loadTrending(append = false) {
+      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+        state.trendingSongs = [];
+        state.trendingPageToken = null;
+        state.trendingLoading = false;
+        state.trendingError = missingKeyError();
+        renderContent();
+        return;
+      }
+
+      if (append) {
+        if (!state.trendingPageToken || state.trendingLoadingMore) return;
+        state.trendingLoadingMore = true;
+      } else {
+        state.trendingLoading = true;
+        state.trendingError = null;
+      }
+      renderContent();
+
+      try {
+        const params = new URLSearchParams({
+          part: "snippet,contentDetails,status",
+          chart: "mostPopular",
+          videoCategoryId: "10",
+          regionCode: state.regionCode || DEFAULT_REGION_CODE,
+          maxResults: "12",
+          key: YOUTUBE_API_KEY
+        });
+        if (append && state.trendingPageToken) params.set("pageToken", state.trendingPageToken);
+
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?${params}`);
+        const data = await res.json();
+        if (!res.ok) throw handleApiHttpError(data);
+
+        const songs = (data.items || [])
+          .filter((d) => d.id && (!d.status || d.status.embeddable !== false))
+          .map(mapVideoItem);
+
+        state.trendingSongs = append ? mergeUnique(state.trendingSongs, songs) : songs;
+        state.trendingPageToken = data.nextPageToken || null;
+      } catch (err) {
+        if (append) {
+          showToast(err.title || "Could not load more Trending Music");
+        } else {
+          state.trendingSongs = [];
+          state.trendingPageToken = null;
+          state.trendingError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+        }
+      } finally {
+        state.trendingLoading = false;
+        state.trendingLoadingMore = false;
+        renderContent();
+      }
+    }
+
+    // 2. New Songs: search.list (last 7 days, order=date) cached 24h in localStorage
+    async function loadNewSongs(append = false, forceRefresh = false) {
+      const region = state.regionCode || DEFAULT_REGION_CODE;
+      const cacheMap = loadJSON(STORAGE_NEW_CACHE, {});
+      const cached = cacheMap[region] || null;
+
+      if (!append && !forceRefresh && cached && Array.isArray(cached.songs) && cached.songs.length > 0 && (Date.now() - cached.fetchedAt) < NEW_SONGS_CACHE_TTL_MS) {
+        state.newSongs = cached.songs;
+        state.newSongsPageToken = cached.nextPageToken || null;
+        state.newSongsFetchedAt = cached.fetchedAt;
+        state.newError = null;
+        state.newLoading = false;
+        renderContent();
+        return;
+      }
+
+      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+        state.newSongs = [];
+        state.newSongsPageToken = null;
+        state.newLoading = false;
+        state.newError = missingKeyError();
+        renderContent();
+        return;
+      }
+
+      if (append) {
+        if (!state.newSongsPageToken || state.newLoadingMore) return;
+        state.newLoadingMore = true;
+      } else {
+        state.newLoading = true;
+        state.newError = null;
+      }
+      renderContent();
+
+      try {
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const params = new URLSearchParams({
+          part: "snippet",
+          type: "video",
+          videoCategoryId: "10",
+          videoEmbeddable: "true",
+          order: "date",
+          publishedAfter: sevenDaysAgo,
+          regionCode: region,
+          maxResults: "12",
+          key: YOUTUBE_API_KEY
+        });
+        if (append && state.newSongsPageToken) params.set("pageToken", state.newSongsPageToken);
+
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
+        const data = await res.json();
+        if (!res.ok) throw handleApiHttpError(data);
+
+        const songs = await enrichWithDetails(Array.isArray(data.items) ? data.items : []);
+        const nextToken = data.nextPageToken || null;
+
+        state.newSongs = append ? mergeUnique(state.newSongs, songs) : songs;
+        state.newSongsPageToken = nextToken;
+        const fetchedAt = append && state.newSongsFetchedAt ? state.newSongsFetchedAt : Date.now();
+        state.newSongsFetchedAt = fetchedAt;
+
+        if (state.newSongs.length > 0) {
+          cacheMap[region] = { songs: state.newSongs, nextPageToken: nextToken, fetchedAt };
+          saveJSON(STORAGE_NEW_CACHE, cacheMap);
+        }
+      } catch (err) {
+        if (append) {
+          showToast(err.title || "Could not load more New Songs");
+        } else if (cached && cached.songs?.length > 0) {
+          state.newSongs = cached.songs;
+          state.newSongsPageToken = cached.nextPageToken || null;
+          state.newSongsFetchedAt = cached.fetchedAt;
+          showToast("Showing cached New Songs (refresh failed)");
+        } else {
+          state.newSongs = [];
+          state.newSongsPageToken = null;
+          state.newError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+        }
+      } finally {
+        state.newLoading = false;
+        state.newLoadingMore = false;
+        renderContent();
+      }
+    }
+
+    async function searchSongs(queryText) {
+      const cleanQuery = (queryText || "").trim();
+      if (!cleanQuery) {
+        state.isSearchMode = false;
+        state.query = "";
+        renderChips();
+        renderContent();
+        return;
+      }
+
+      state.isSearchMode = true;
+      state.query = cleanQuery;
+      state.searchLoading = true;
+      state.searchError = null;
+      renderChips();
+      renderContent();
+
+      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+        state.searchLoading = false;
+        state.songs = [];
+        state.searchError = missingKeyError();
+        renderContent();
+        return;
+      }
+
+      try {
+        const params = new URLSearchParams({
+          part: "snippet",
+          q: cleanQuery,
+          type: "video",
+          videoCategoryId: "10",
+          videoEmbeddable: "true",
+          maxResults: "24",
+          key: YOUTUBE_API_KEY
+        });
+        if (state.regionCode) params.set("regionCode", state.regionCode);
+
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
+        const data = await res.json();
+        if (!res.ok) throw handleApiHttpError(data);
+
+        state.songs = await enrichWithDetails(Array.isArray(data.items) ? data.items : []);
+      } catch (err) {
+        state.songs = [];
+        state.searchError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+      } finally {
+        state.searchLoading = false;
+        renderContent();
+      }
+    }
+
+    /* =========================================================================
+     * 5. UNIFIED PLAYER: PRIVACY-ENHANCED YOUTUBE (nocookie) + DIRECT HTML5 AUDIO
+     * ========================================================================= */
+    const directAudio = $("directAudio");
+
+    function stopDirectAudio() {
+      try {
+        directAudio.pause();
+        directAudio.removeAttribute("src");
+        directAudio.load();
+      } catch {}
+      if (localObjectUrl) {
+        URL.revokeObjectURL(localObjectUrl);
+        localObjectUrl = null;
+      }
+    }
+
+    directAudio.volume = state.muted ? 0 : (state.volume / 100);
+    directAudio.addEventListener("play", () => {
+      if (!isDirectSong(getCurrentSong())) return;
+      state.consecutiveErrors = 0;
+      state.isPlaying = true;
+      startProgressLoop();
+      updateMediaSession();
+      renderPlayerBar();
+      renderContent();
+    });
+    directAudio.addEventListener("pause", () => {
+      if (!isDirectSong(getCurrentSong())) return;
+      state.isPlaying = false;
+      stopProgressLoop();
+      updateMediaSession();
+      renderPlayerBar();
+      renderContent();
+    });
+    directAudio.addEventListener("ended", () => {
+      if (!isDirectSong(getCurrentSong())) return;
+      state.isPlaying = false;
+      stopProgressLoop();
+      playNext(true);
+    });
+    directAudio.addEventListener("error", () => {
+      if (!isDirectSong(getCurrentSong())) return;
+      state.consecutiveErrors += 1;
+      if (state.queue.length > 1 && state.consecutiveErrors < state.queue.length) {
+        showToast("Audio unavailable — skipping to next");
+        playNext(false);
+      } else {
+        state.isPlaying = false;
+        showToast("Could not play this audio track");
+        renderPlayerBar();
+      }
+    });
+
+    window.onYouTubeIframeAPIReady = function () {
+      ytPlayer = new YT.Player("ytPlayerMount", {
+        host: YOUTUBE_NOCOOKIE_HOST,
+        width: "100%",
+        height: "100%",
+        playerVars: {
+          autoplay: 0,
+          controls: 1,
+          rel: 0,
+          modestbranding: 1,
+          iv_load_policy: 3,
+          playsinline: 1,
+          enablejsapi: 1,
+          origin: window.location.origin
+        },
+        events: {
+          onReady: (e) => {
+            ytReady = true;
+            e.target.setVolume(state.volume);
+            if (state.muted) e.target.mute();
+            if (pendingVideoId) {
+              const id = pendingVideoId;
+              pendingVideoId = null;
+              e.target.loadVideoById(id);
+            }
+          },
+          onStateChange: (e) => {
+            if (isDirectSong(getCurrentSong())) return;
+            if (e.data === YT.PlayerState.PLAYING) {
+              state.consecutiveErrors = 0;
+              state.isPlaying = true;
+              startProgressLoop();
+              updateMediaSession();
+              renderPlayerBar();
+              renderContent();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              state.isPlaying = false;
+              stopProgressLoop();
+              updateMediaSession();
+              renderPlayerBar();
+              renderContent();
+            } else if (e.data === YT.PlayerState.ENDED) {
+              state.isPlaying = false;
+              stopProgressLoop();
+              playNext(true);
+            }
+          },
+          onError: () => {
+            if (isDirectSong(getCurrentSong())) return;
+            state.consecutiveErrors += 1;
+            if (state.queue.length > 1 && state.consecutiveErrors < state.queue.length) {
+              showToast("Song unavailable — skipping to next");
+              playNext(false);
+            } else {
+              state.isPlaying = false;
+              showToast("Song cannot be embedded or played");
+              renderPlayerBar();
+            }
+          }
+        }
+      });
+    };
+
+    const ytScript = document.createElement("script");
+    ytScript.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(ytScript);
+
+    function startProgressLoop() {
+      stopProgressLoop();
+      progressTimer = setInterval(() => {
+        const song = getCurrentSong();
+        if (!song) return;
+        let t = 0;
+        let d = song.durationSec || 0;
+        if (isDirectSong(song)) {
+          t = directAudio.currentTime || 0;
+          d = Number.isFinite(directAudio.duration) && directAudio.duration > 0 ? directAudio.duration : d;
+        } else {
+          if (!ytReady || !ytPlayer) return;
+          t = ytPlayer.getCurrentTime() || 0;
+          d = ytPlayer.getDuration() || d;
+        }
+        $("currentTimeEl").textContent = formatTime(t);
+        $("durationEl").textContent = formatTime(d);
+        const slider = $("seekSlider");
+        slider.max = String(Math.max(d, 1));
+        slider.value = String(Math.min(t, d));
+        if ("mediaSession" in navigator && navigator.mediaSession.setPositionState && d > 0) {
+          try {
+            navigator.mediaSession.setPositionState({ duration: d, playbackRate: 1, position: Math.min(t, d) });
+          } catch {}
+        }
+      }, 450);
+    }
+
+    function stopProgressLoop() {
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+    }
+
+    async function playQueueIndex(index) {
+      if (index < 0 || index >= state.queue.length) return;
+      state.currentIndex = index;
+      const song = state.queue[index];
+
+      // Save YouTube/direct tracks to history (skip temporary local blob refs from persisting broken images)
+      const entry = { ...song, playedAt: Date.now() };
+      state.history = [entry, ...state.history.filter((h) => h.id !== song.id)].slice(0, 50);
+      saveJSON(STORAGE_HIST, state.history);
+
+      if (isDirectSong(song)) {
+        try { ytPlayer?.pauseVideo(); } catch {}
+        stopDirectAudio();
+        setVideoMode("hidden");
+        let src = song.audioUrl || "";
+        if (song.source === "local") {
+          const blob = await dbGetLocalBlob(song.id);
+          if (!blob) {
+            showToast("Local audio file not found on this device");
+            return;
+          }
+          localObjectUrl = URL.createObjectURL(blob);
+          src = localObjectUrl;
+        }
+        if (!src) {
+          showToast("Audio stream URL is missing");
+          return;
+        }
+        directAudio.src = src;
+        directAudio.volume = state.muted ? 0 : (state.volume / 100);
+        try {
+          await directAudio.play();
+        } catch {
+          showToast("Tap play to start audio");
+        }
+      } else {
+        stopDirectAudio();
+        if (state.videoMode === "hidden") setVideoMode("mini");
+        if (ytReady && ytPlayer) {
+          ytPlayer.loadVideoById(song.id);
+        } else {
+          pendingVideoId = song.id;
+        }
+      }
+
+      updateMediaSession();
+      renderPlayerBar();
+      renderQueue();
+      renderContent();
+    }
+
+    function playFromList(list, song) {
+      const cur = getCurrentSong();
+      if (cur && cur.id === song.id) {
+        togglePlayPause();
+        return;
+      }
+      state.consecutiveErrors = 0;
+      state.queue = list.slice();
+      const idx = state.queue.findIndex((s) => s.id === song.id);
+      playQueueIndex(Math.max(0, idx));
+    }
+
+    function togglePlayPause() {
+      const song = getCurrentSong();
+      if (!song) {
+        if (state.queue.length > 0) playQueueIndex(0);
+        return;
+      }
+      if (isDirectSong(song)) {
+        if (state.isPlaying) {
+          directAudio.pause();
+        } else {
+          directAudio.play().catch(() => {});
+        }
+      } else if (ytReady && ytPlayer) {
+        state.isPlaying ? ytPlayer.pauseVideo() : ytPlayer.playVideo();
+      }
+    }
+
+    function playNext(fromEnded) {
+      if (state.queue.length === 0) return;
+      const cur = getCurrentSong();
+      if (fromEnded && state.repeat === "one" && cur) {
+        if (isDirectSong(cur)) {
+          directAudio.currentTime = 0;
+          directAudio.play().catch(() => {});
+        } else {
+          ytPlayer?.seekTo(0, true);
+          ytPlayer?.playVideo();
+        }
+        return;
+      }
+      if (state.shuffle && state.queue.length > 1) {
+        let idx = state.currentIndex;
+        while (idx === state.currentIndex) idx = Math.floor(Math.random() * state.queue.length);
+        playQueueIndex(idx);
+        return;
+      }
+      if (state.currentIndex + 1 < state.queue.length) {
+        playQueueIndex(state.currentIndex + 1);
+      } else if (state.repeat === "all" || !fromEnded) {
+        playQueueIndex(0);
+      } else {
+        state.isPlaying = false;
+        renderPlayerBar();
+      }
+    }
+
+    function playPrev() {
+      if (state.queue.length === 0) return;
+      const cur = getCurrentSong();
+      const elapsed = cur && isDirectSong(cur)
+        ? (directAudio.currentTime || 0)
+        : (ytReady && ytPlayer ? (ytPlayer.getCurrentTime() || 0) : 0);
+      if (elapsed > 3) {
+        if (cur && isDirectSong(cur)) directAudio.currentTime = 0;
+        else ytPlayer?.seekTo(0, true);
+        return;
+      }
+      if (state.shuffle && state.queue.length > 1) {
+        let idx = state.currentIndex;
+        while (idx === state.currentIndex) idx = Math.floor(Math.random() * state.queue.length);
+        playQueueIndex(idx);
+        return;
+      }
+      const prev = state.currentIndex - 1 >= 0
+        ? state.currentIndex - 1
+        : state.repeat === "all" ? state.queue.length - 1 : 0;
+      playQueueIndex(prev);
+    }
+
+    function setVideoMode(mode) {
+      state.videoMode = mode;
+      const dock = $("videoDock");
+      dock.className = `video-dock ${mode}`;
+      $("toggleVideoBtn").textContent = mode === "hidden" ? "⌃" : "⌄";
+    }
+
+    /* =========================================================================
+     * 6. MEDIA SESSION API & WAKE LOCK
+     * ========================================================================= */
+    function updateMediaSession() {
+      if (!("mediaSession" in navigator)) return;
+      const song = getCurrentSong();
+      if (song) {
+        try {
+          const artwork = song.thumbnail
+            ? [
+                { src: song.thumbnail, sizes: "320x180", type: "image/jpeg" },
+                { src: song.thumbnailHigh || song.thumbnail, sizes: "480x360", type: "image/jpeg" }
+              ]
+            : [];
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: song.title,
+            artist: song.channelTitle,
+            album: "SongPlay",
+            artwork
+          });
+        } catch {}
+      }
+      navigator.mediaSession.playbackState = state.isPlaying ? "playing" : "paused";
+    }
+
+    if ("mediaSession" in navigator) {
+      const setHandler = (action, fn) => {
+        try { navigator.mediaSession.setActionHandler(action, fn); } catch {}
+      };
+      setHandler("play", () => {
+        const cur = getCurrentSong();
+        if (isDirectSong(cur)) directAudio.play().catch(() => {});
+        else ytPlayer?.playVideo();
+      });
+      setHandler("pause", () => {
+        const cur = getCurrentSong();
+        if (isDirectSong(cur)) directAudio.pause();
+        else ytPlayer?.pauseVideo();
+      });
+      setHandler("previoustrack", () => playPrev());
+      setHandler("nexttrack", () => playNext(false));
+      setHandler("seekto", (d) => {
+        if (d.seekTime == null) return;
+        const cur = getCurrentSong();
+        if (isDirectSong(cur)) directAudio.currentTime = d.seekTime;
+        else ytPlayer?.seekTo(d.seekTime, true);
+      });
+    }
+
+    async function toggleWakeLock() {
+      if (!("wakeLock" in navigator)) {
+        showToast("Keep screen on is not supported in this browser");
+        return;
+      }
+      if (state.wakeLockEnabled) {
+        state.wakeLockEnabled = false;
+        try { await state.wakeLockSentinel?.release(); } catch {}
+        state.wakeLockSentinel = null;
+        showToast("Screen sleep restored");
+      } else {
+        try {
+          state.wakeLockSentinel = await navigator.wakeLock.request("screen");
+          state.wakeLockEnabled = true;
+          showToast("Keeping screen awake");
+        } catch {
+          showToast("Could not acquire Wake Lock");
+        }
+      }
+      $("wakeLockBtn").classList.toggle("active", state.wakeLockEnabled);
+    }
+
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState === "visible" && state.wakeLockEnabled && "wakeLock" in navigator) {
+        try { state.wakeLockSentinel = await navigator.wakeLock.request("screen"); } catch {}
+      }
+    });
+
+    /* =========================================================================
+     * 7. RENDERING
+     * ========================================================================= */
+    function toggleFavorite(song) {
+      const exists = isFavorite(song.id);
+      state.favorites = exists
+        ? state.favorites.filter((f) => f.id !== song.id)
+        : [{ ...song, playedAt: undefined }, ...state.favorites];
+      saveJSON(STORAGE_FAVS, state.favorites);
+      showToast(exists ? "Removed from Favorites" : "Saved to Favorites");
+      renderPlayerBar();
+      renderContent();
+    }
+
+    function renderChips() {
+      const row = $("chipsRow");
+      row.innerHTML = "";
+      row.style.display = state.tab === "home" ? "flex" : "none";
+      if (state.tab !== "home") return;
+
+      for (const label of QUICK_GENRES) {
+        const active = label === "Top Hits"
+          ? !state.isSearchMode
+          : state.isSearchMode && state.query.toLowerCase() === `${label} song`.toLowerCase();
+        row.appendChild(
+          el("button", {
+            type: "button",
+            class: `chip${active ? " active" : ""}`,
+            text: label,
+            onClick: () => {
+              if (label === "Top Hits") {
+                $("searchInput").value = "";
+                state.isSearchMode = false;
+                state.query = "";
+                renderChips();
+                renderContent();
+              } else {
+                $("searchInput").value = label;
+                searchSongs(`${label} song`);
+              }
+            }
+          })
+        );
+      }
+    }
+
+    function renderPlayerBar() {
+      const song = getCurrentSong();
+      const direct = isDirectSong(song);
+      $("npTitle").textContent = song ? song.title : "Nothing playing";
+      $("npChannel").textContent = song ? song.channelTitle : "Choose a song to start";
+      $("videoTitle").textContent = song ? song.title : "Now playing";
+      $("openYoutubeBtn").hidden = !song || direct;
+      $("directAudioNotice").classList.toggle("active", Boolean(song && direct));
+      if (song && direct) {
+        $("directAudioLabel").textContent = song.source === "local"
+          ? "Playing offline from IndexedDB — 100% ad-free."
+          : "Playing direct audio stream — bypassing YouTube iframe.";
+      }
+
+      const thumb = $("npThumb");
+      if (song && song.thumbnail) {
+        thumb.src = song.thumbnail;
+        thumb.style.visibility = "visible";
+      } else {
+        thumb.removeAttribute("src");
+        thumb.style.visibility = "hidden";
+      }
+
+      const favOn = song ? isFavorite(song.id) : false;
+      const heart = $("npHeartBtn");
+      heart.textContent = favOn ? "♥" : "♡";
+      heart.classList.toggle("heart-on", favOn);
+
+      $("playPauseBtn").textContent = state.isPlaying ? "❚❚" : "▶";
+      $("shuffleBtn").classList.toggle("active", state.shuffle);
+      const rep = $("repeatBtn");
+      rep.classList.toggle("active", state.repeat !== "off");
+      rep.textContent = state.repeat === "one" ? "↻¹" : "↻";
+      rep.title = `Repeat: ${state.repeat}`;
+      $("muteBtn").textContent = state.muted || state.volume === 0 ? "🔇" : "🔊";
+      $("volumeSlider").value = String(state.muted ? 0 : state.volume);
+    }
+
+    function renderLocalTracks() {
+      const wrap = $("localTrackList");
+      if (!wrap) return;
+      wrap.innerHTML = "";
+      if (state.localTracks.length === 0) {
+        wrap.appendChild(el("p", {
+          style: "font-size:12.5px;color:#9ca3af;padding:8px 0;",
+          text: "No offline audio files added yet."
+        }));
+        return;
+      }
+
+      const queueSongs = state.localTracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        channelTitle: t.channelTitle || "Local Offline Audio",
+        thumbnail: "",
+        thumbnailHigh: "",
+        durationSec: t.durationSec || 0,
+        durationLabel: "Offline",
+        source: "local"
+      }));
+
+      state.localTracks.forEach((t, i) => {
+        const songObj = queueSongs[i];
+        wrap.appendChild(
+          el("div", { class: "local-track-row" }, [
+            el("div", { class: "local-track-meta" }, [
+              el("p", { class: "local-track-title", text: t.title }),
+              el("p", { class: "local-track-sub", text: `${formatFileSize(t.sizeBytes)} · IndexedDB` })
+            ]),
+            el("button", {
+              type: "button",
+              class: "btn-ghost",
+              style: "min-height:32px;padding:0 12px;",
+              text: "▶ Play",
+              onClick: () => {
+                playFromList(queueSongs, songObj);
+                $("settingsBackdrop").classList.remove("open");
+              }
+            }),
+            el("button", {
+              type: "button",
+              class: "icon-btn",
+              "aria-label": "Delete local audio file",
+              text: "✕",
+              onClick: async () => {
+                try {
+                  await dbDeleteLocalTrack(t.id);
+                  if (getCurrentSong()?.id === t.id) stopDirectAudio();
+                  await refreshLocalTracks();
+                  showToast("Removed local audio track");
+                } catch {
+                  showToast("Could not delete local track");
+                }
+              }
+            })
+          ])
+        );
+      });
+    }
+
+    async function refreshLocalTracks() {
+      state.localTracks = await dbListLocalTracks();
+      renderLocalTracks();
+    }
+
+    function renderQueue() {
+      $("queueCount").textContent = String(state.queue.length);
+      const wrap = $("queueItems");
+      wrap.innerHTML = "";
+      if (state.queue.length === 0) {
+        wrap.appendChild(el("p", {
+          style: "text-align:center;color:#9ca3af;font-size:13px;padding:40px 16px;",
+          text: "Your queue is empty. Click any song to queue its list."
+        }));
+        return;
+      }
+      state.queue.forEach((song, idx) => {
+        const active = idx === state.currentIndex;
+        const thumbNode = song.thumbnail
+          ? el("img", { class: "row-thumb", src: song.thumbnail, alt: song.title, referrerpolicy: "no-referrer" })
+          : el("div", {
+              class: "row-thumb",
+              style: "display:flex;align-items:center;justify-content:center;background:#1f2430;font-size:16px;",
+              text: "♫"
+            });
+        wrap.appendChild(
+          el("div", {
+            class: `song-row${active ? " playing" : ""}`,
+            onClick: () => playQueueIndex(idx)
+          }, [
+            thumbNode,
+            el("div", { class: "row-meta" }, [
+              el("p", { class: "row-title", text: song.title }),
+              el("p", { class: "row-sub", text: `${song.channelTitle} · ${active && state.isPlaying ? "Playing" : song.durationLabel}` })
+            ]),
+            el("button", {
+              type: "button",
+              class: "icon-btn",
+              "aria-label": "Remove from queue",
+              text: "✕",
+              onClick: (e) => {
+                e.stopPropagation();
+                state.queue.splice(idx, 1);
+                if (idx === state.currentIndex) {
+                  if (state.queue.length === 0) {
+                    state.currentIndex = -1;
+                    state.isPlaying = false;
+                    stopDirectAudio();
+                    ytPlayer?.stopVideo();
+                  } else {
+                    playQueueIndex(Math.min(idx, state.queue.length - 1));
+                  }
+                } else if (idx < state.currentIndex) {
+                  state.currentIndex -= 1;
+                }
+                renderQueue();
+                renderPlayerBar();
+              }
+            })
+          ])
+        );
+      });
+    }
+
+    function buildSongCollection(list, showTimestamp = false) {
+      const curId = getCurrentSong()?.id;
+      if (state.layout === "grid") {
+        const grid = el("div", { class: "song-grid" });
+        list.forEach((song) => {
+          const playing = curId === song.id;
+          const fav = isFavorite(song.id);
+          const sub = showTimestamp && song.playedAt
+            ? `${song.channelTitle} · ${relativeTime(song.playedAt)}`
+            : song.channelTitle;
+          grid.appendChild(
+            el("article", {
+              class: `song-card${playing ? " playing" : ""}`,
+              onClick: () => playFromList(list, song)
+            }, [
+              el("div", { class: "thumb-wrap" }, [
+                el("img", { src: song.thumbnailHigh || song.thumbnail, alt: song.title, loading: "lazy", referrerpolicy: "no-referrer" }),
+                el("span", { class: "duration-badge", text: song.durationLabel }),
+                el("span", { class: "play-fab", text: playing && state.isPlaying ? "❚❚" : "▶" })
+              ]),
+              el("div", { class: "card-footer" }, [
+                el("div", { class: "card-meta" }, [
+                  el("h3", { class: "card-title", text: song.title }),
+                  el("p", { class: "card-sub", text: sub })
+                ]),
+                el("button", {
+                  type: "button",
+                  class: `icon-btn${fav ? " heart-on" : ""}`,
+                  "aria-label": fav ? "Remove from favorites" : "Add to favorites",
+                  text: fav ? "♥" : "♡",
+                  onClick: (e) => { e.stopPropagation(); toggleFavorite(song); }
+                })
+              ])
+            ])
+          );
+        });
+        return grid;
+      }
+
+      const stack = el("div", { class: "song-list" });
+      list.forEach((song, idx) => {
+        const playing = curId === song.id;
+        const fav = isFavorite(song.id);
+        const sub = showTimestamp && song.playedAt
+          ? `${song.channelTitle} · ${relativeTime(song.playedAt)}`
+          : song.channelTitle;
+        stack.appendChild(
+          el("div", {
+            class: `song-row${playing ? " playing" : ""}`,
+            onClick: () => playFromList(list, song)
+          }, [
+            el("span", { class: "row-index", text: playing && state.isPlaying ? "♫" : String(idx + 1) }),
+            el("img", { class: "row-thumb", src: song.thumbnail, alt: song.title, loading: "lazy", referrerpolicy: "no-referrer" }),
+            el("div", { class: "row-meta" }, [
+              el("p", { class: "row-title", text: song.title }),
+              el("p", { class: "row-sub", text: sub })
+            ]),
+            el("span", { class: "row-dur", text: song.durationLabel }),
+            el("button", {
+              type: "button",
+              class: `icon-btn${fav ? " heart-on" : ""}`,
+              "aria-label": fav ? "Remove from favorites" : "Add to favorites",
+              text: fav ? "♥" : "♡",
+              onClick: (e) => { e.stopPropagation(); toggleFavorite(song); }
+            })
+          ])
+        );
+      });
+      return stack;
+    }
+
+    function buildErrorCard(err, onRetry) {
+      const card = el("div", { class: "notice-card" }, [
+        el("h2", { text: err.title }),
+        el("p", { text: err.message })
+      ]);
+      if (err.showCode) {
+        card.appendChild(el("div", { class: "notice-code", text: 'const YOUTUBE_API_KEY = "PASTE_YOUR_API_KEY_HERE";' }));
+      }
+      card.appendChild(el("button", {
+        type: "button",
+        class: "btn-primary",
+        text: "Try again",
+        onClick: onRetry
+      }));
+      return card;
+    }
+
+    function renderContent() {
+      const area = $("contentArea");
+      area.innerHTML = "";
+      $("gridLayoutBtn").classList.toggle("active", state.layout === "grid");
+      $("listLayoutBtn").classList.toggle("active", state.layout === "list");
+
+      const regionLabel = $("regionSelect").selectedOptions[0]?.textContent || state.regionCode;
+
+      if (state.tab === "home" && state.isSearchMode) {
+        const sec = el("section", { class: "home-section" });
+        const head = el("div", { class: "section-head" }, [
+          el("div", {}, [
+            el("button", {
+              type: "button",
+              class: "btn-ghost",
+              style: "margin-bottom:10px;min-height:32px;padding:0 12px;",
+              text: "← Back to Trending & New Songs",
+              onClick: () => {
+                state.isSearchMode = false;
+                state.query = "";
+                $("searchInput").value = "";
+                renderChips();
+                renderContent();
+              }
+            }),
+            el("h1", { class: "section-title", text: `Results for "${state.query}"` }),
+            el("p", { class: "section-meta", text: `${regionLabel} · Music only` })
+          ]),
+          state.songs.length > 0 ? el("button", {
+            type: "button",
+            class: "btn-primary",
+            text: "▶ Play all",
+            onClick: () => playFromList(state.songs, state.songs[0])
+          }) : null
+        ]);
+        sec.appendChild(head);
+
+        if (state.searchLoading) {
+          sec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Searching music..." })]));
+        } else if (state.searchError) {
+          sec.appendChild(buildErrorCard(state.searchError, () => searchSongs(state.query)));
+        } else if (state.songs.length === 0) {
+          sec.appendChild(el("div", { class: "notice-card" }, [
+            el("h2", { text: "No songs found" }),
+            el("p", { text: "Try searching a different song, artist, or movie name." })
+          ]));
+        } else {
+          sec.appendChild(buildSongCollection(state.songs));
+        }
+        area.appendChild(sec);
+        return;
+      }
+
+      if (state.tab === "home") {
+        // Section 0: Admin Picks row (top of Home, cached for offline display)
+        const aSec = el("section", { class: "home-section", "aria-label": "Admin Picks" });
+        const adminMeta = state.adminPicksFetchedAt
+          ? `Curated playlist · Updated ${relativeTime(state.adminPicksFetchedAt).toLowerCase()} · Cached offline`
+          : "Curated playlist · Cached for offline display";
+        aSec.appendChild(el("div", { class: "section-head" }, [
+          el("div", {}, [
+            el("h1", { class: "section-title", text: "Admin Picks" }),
+            el("p", { class: "section-meta", text: adminMeta })
+          ]),
+          state.adminPicks.length > 0 ? el("button", {
+            type: "button",
+            class: "btn-primary",
+            text: "▶ Play all",
+            onClick: () => playFromList(state.adminPicks, state.adminPicks[0])
+          }) : null
+        ]));
+
+        if (state.adminPicksLoading && state.adminPicks.length === 0) {
+          aSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading Admin Picks..." })]));
+        } else if (state.adminPicksError && state.adminPicks.length === 0) {
+          aSec.appendChild(el("div", { class: "notice-card" }, [
+            el("p", { text: state.adminPicksError }),
+            el("button", { type: "button", class: "btn-ghost", text: "Retry", onClick: () => loadAdminPicks() })
+          ]));
+        } else if (state.adminPicks.length > 0) {
+          const curId = getCurrentSong()?.id;
+          const row = el("div", { class: "admin-row" });
+          state.adminPicks.forEach((song) => {
+            const playing = curId === song.id;
+            const fav = isFavorite(song.id);
+            row.appendChild(
+              el("article", {
+                class: `admin-card${playing ? " playing" : ""}`,
+                onClick: () => playFromList(state.adminPicks, song)
+              }, [
+                el("div", { class: "thumb-wrap" }, [
+                  el("img", { src: song.thumbnailHigh || song.thumbnail, alt: song.title, loading: "lazy", referrerpolicy: "no-referrer" }),
+                  el("span", { class: "duration-badge", text: song.source === "direct" ? "Ad-Free" : "Pick" }),
+                  el("span", { class: "play-fab", text: playing && state.isPlaying ? "❚❚" : "▶" })
+                ]),
+                el("div", { class: "card-footer" }, [
+                  el("div", { class: "card-meta" }, [
+                    el("h3", { class: "card-title", text: song.title }),
+                    el("p", { class: "card-sub", text: song.channelTitle })
+                  ]),
+                  el("button", {
+                    type: "button",
+                    class: `icon-btn${fav ? " heart-on" : ""}`,
+                    "aria-label": fav ? "Remove from favorites" : "Add to favorites",
+                    text: fav ? "♥" : "♡",
+                    onClick: (e) => { e.stopPropagation(); toggleFavorite(song); }
+                  })
+                ])
+              ])
+            );
+          });
+          aSec.appendChild(row);
+        }
+        area.appendChild(aSec);
+
+        // Section 1: Trending Music
+        const tSec = el("section", { class: "home-section", "aria-label": "Trending Music" });
+        tSec.appendChild(el("div", { class: "section-head" }, [
+          el("div", {}, [
+            el("h2", { class: "section-title", text: "Trending Music" }),
+            el("p", { class: "section-meta", text: `${regionLabel} · Most popular · Pull down to refresh` })
+          ]),
+          el("div", { class: "section-actions" }, [
+            el("button", {
+              type: "button",
+              class: "btn-ghost",
+              text: "↻ Refresh",
+              onClick: async () => {
+                await Promise.allSettled([loadAdminPicks(), loadTrending(false)]);
+                showToast("Home refreshed");
+              }
+            }),
+            state.trendingSongs.length > 0 ? el("button", {
+              type: "button",
+              class: "btn-primary",
+              text: "▶ Play all",
+              onClick: () => playFromList(state.trendingSongs, state.trendingSongs[0])
+            }) : null
+          ])
+        ]));
+
+        if (state.trendingLoading) {
+          tSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading Trending Music..." })]));
+        } else if (state.trendingError) {
+          tSec.appendChild(buildErrorCard(state.trendingError, () => { loadTrending(false); loadNewSongs(false, false); }));
+        } else if (state.trendingSongs.length === 0) {
+          tSec.appendChild(el("div", { class: "notice-card" }, [el("p", { text: `No trending songs available for ${regionLabel}.` })]));
+        } else {
+          tSec.appendChild(buildSongCollection(state.trendingSongs));
+          if (state.trendingPageToken) {
+            tSec.appendChild(el("div", { class: "load-more-wrap" }, [
+              el("button", {
+                type: "button",
+                class: "btn-ghost",
+                disabled: state.trendingLoadingMore ? "true" : null,
+                text: state.trendingLoadingMore ? "Loading..." : "Load more",
+                onClick: () => loadTrending(true)
+              })
+            ]));
+          }
+        }
+        area.appendChild(tSec);
+
+        // Section 2: New Songs (last 7 days, cached daily)
+        const nSec = el("section", { class: "home-section", "aria-label": "New Songs" });
+        const cacheMeta = state.newSongsFetchedAt
+          ? `Last 7 days · Updated ${relativeTime(state.newSongsFetchedAt).toLowerCase()} · Refreshes daily`
+          : "Last 7 days · Refreshes daily";
+        nSec.appendChild(el("div", { class: "section-head" }, [
+          el("div", {}, [
+            el("h2", { class: "section-title", text: "New Songs" }),
+            el("p", { class: "section-meta", text: cacheMeta })
+          ]),
+          state.newSongs.length > 0 ? el("button", {
+            type: "button",
+            class: "btn-ghost",
+            text: "▶ Play all",
+            onClick: () => playFromList(state.newSongs, state.newSongs[0])
+          }) : null
+        ]));
+
+        if (state.newLoading) {
+          nSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading New Songs..." })]));
+        } else if (state.newError) {
+          if (state.trendingError?.title === state.newError.title) {
+            nSec.appendChild(el("p", { style: "color:#9ca3af;font-size:13.5px;", text: "New Songs will load automatically once your YouTube API key is configured." }));
+          } else {
+            nSec.appendChild(buildErrorCard(state.newError, () => loadNewSongs(false, true)));
+          }
+        } else if (state.newSongs.length === 0) {
+          nSec.appendChild(el("div", { class: "notice-card" }, [el("p", { text: "No new songs found in the last 7 days." })]));
+        } else {
+          nSec.appendChild(buildSongCollection(state.newSongs));
+          if (state.newSongsPageToken) {
+            nSec.appendChild(el("div", { class: "load-more-wrap" }, [
+              el("button", {
+                type: "button",
+                class: "btn-ghost",
+                disabled: state.newLoadingMore ? "true" : null,
+                text: state.newLoadingMore ? "Loading..." : "Load more",
+                onClick: () => loadNewSongs(true)
+              })
+            ]));
+          }
+        }
+        area.appendChild(nSec);
+        return;
+      }
+
+      // Favorites / History Tabs
+      const list = state.tab === "favorites" ? state.favorites : state.history;
+      const head = el("div", { class: "section-head" }, [
+        el("div", {}, [
+          el("h1", { class: "section-title", text: state.tab === "favorites" ? "Favorites" : "Recently played" }),
+          el("p", { class: "section-meta", text: `${list.length} ${list.length === 1 ? "song" : "songs"} saved in browser` })
+        ]),
+        el("div", { class: "section-actions" }, [
+          list.length > 0 ? el("button", {
+            type: "button",
+            class: "btn-primary",
+            text: "▶ Play all",
+            onClick: () => playFromList(list, list[0])
+          }) : null,
+          state.tab === "history" && state.history.length > 0 ? el("button", {
+            type: "button",
+            class: "btn-ghost",
+            text: "Clear history",
+            onClick: () => {
+              state.history = [];
+              saveJSON(STORAGE_HIST, []);
+              showToast("History cleared");
+              renderContent();
+            }
+          }) : null
+        ])
+      ]);
+      area.appendChild(head);
+
+      if (list.length === 0) {
+        area.appendChild(el("div", { class: "notice-card" }, [
+          el("h2", { text: state.tab === "favorites" ? "No favorites yet" : "No history yet" }),
+          el("p", {
+            text: state.tab === "favorites"
+              ? "Click the heart button on any song to save it here."
+              : "Songs you listen to will appear here automatically."
+          })
+        ]));
+      } else {
+        area.appendChild(buildSongCollection(list, state.tab === "history"));
+      }
+    }
+
+    /* =========================================================================
+     * 8. WIRE EVENTS, PULL-TO-REFRESH & INITIALIZE
+     * ========================================================================= */
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tab = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        renderChips();
+        renderContent();
+      });
+    });
+
+    $("brandLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      state.tab = "home";
+      state.isSearchMode = false;
+      state.query = "";
+      $("searchInput").value = "";
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "home"));
+      renderChips();
+      renderContent();
+    });
+
+    $("searchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      state.tab = "home";
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "home"));
+      searchSongs($("searchInput").value);
+    });
+
+    function applyRegionChange(newRegion) {
+      state.regionCode = newRegion || DEFAULT_REGION_CODE;
+      $("regionSelect").value = state.regionCode;
+      $("settingsRegionSelect").value = state.regionCode;
+      persistPrefs();
+      loadTrending(false);
+      loadNewSongs(false, false);
+      if (state.isSearchMode && state.query) searchSongs(state.query);
+    }
+
+    $("regionSelect").value = state.regionCode;
+    $("settingsRegionSelect").value = state.regionCode;
+    $("regionSelect").addEventListener("change", (e) => applyRegionChange(e.target.value));
+    $("settingsRegionSelect").addEventListener("change", (e) => applyRegionChange(e.target.value));
+
+    $("openSettingsBtn").addEventListener("click", () => {
+      renderLocalTracks();
+      $("settingsBackdrop").classList.add("open");
+    });
+    $("closeSettingsBtn").addEventListener("click", () => $("settingsBackdrop").classList.remove("open"));
+    $("settingsBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("settingsBackdrop")) $("settingsBackdrop").classList.remove("open");
+    });
+
+    $("localAudioInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (files.length === 0) return;
+      let saved = 0;
+      for (const file of files) {
+        try {
+          await dbSaveLocalFile(file);
+          saved += 1;
+        } catch {}
+      }
+      await refreshLocalTracks();
+      if (saved > 0) showToast(`Added ${saved} offline audio ${saved === 1 ? "file" : "files"}`);
+    });
+
+    $("openYoutubeBtn").addEventListener("click", () => {
+      const song = getCurrentSong();
+      if (!song || isDirectSong(song)) return;
+      allowDeliberateExternalNavigation();
+      window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(song.id)}`, "_blank", "noopener,noreferrer");
+    });
+
+    $("gridLayoutBtn").addEventListener("click", () => { state.layout = "grid"; renderContent(); });
+    $("listLayoutBtn").addEventListener("click", () => { state.layout = "list"; renderContent(); });
+
+    // Pull-to-refresh touch gesture for Admin Picks & Trending Music
+    const mainEl = $("mainContainer");
+    const pullEl = $("pullIndicator");
+    mainEl.addEventListener("touchstart", (e) => {
+      if (state.tab !== "home" || state.isSearchMode || isPullRefreshing) return;
+      pullStartY = window.scrollY <= 4 ? e.touches[0].clientY : null;
+    }, { passive: true });
+    mainEl.addEventListener("touchmove", (e) => {
+      if (pullStartY === null || state.tab !== "home" || state.isSearchMode) return;
+      const d = e.touches[0].clientY - pullStartY;
+      if (d > 8 && window.scrollY <= 4) {
+        pullDist = Math.min(86, Math.round(d * 0.55));
+        pullEl.classList.add("visible");
+        pullEl.style.height = `${Math.max(28, pullDist)}px`;
+        pullEl.textContent = pullDist >= 60 ? "↑ Release to refresh" : "↓ Pull to refresh";
+      } else {
+        pullDist = 0;
+        pullEl.classList.remove("visible");
+      }
+    }, { passive: true });
+    mainEl.addEventListener("touchend", async () => {
+      if (pullStartY === null) return;
+      const trigger = pullDist >= 60 && !isPullRefreshing;
+      pullStartY = null;
+      pullDist = 0;
+      if (trigger) {
+        isPullRefreshing = true;
+        pullEl.classList.add("visible");
+        pullEl.style.height = "38px";
+        pullEl.textContent = "Refreshing Admin Picks & Trending Music...";
+        await Promise.allSettled([loadAdminPicks(), loadTrending(false)]);
+        showToast("Admin Picks & Trending Music refreshed");
+        isPullRefreshing = false;
+      }
+      pullEl.classList.remove("visible");
+      pullEl.style.height = "0";
+    });
+
+    $("playPauseBtn").addEventListener("click", togglePlayPause);
+
+    $("nextBtn").addEventListener("click", () => { state.consecutiveErrors = 0; playNext(false); });
+    $("prevBtn").addEventListener("click", () => playPrev());
+
+    $("shuffleBtn").addEventListener("click", () => {
+      state.shuffle = !state.shuffle;
+      persistPrefs();
+      renderPlayerBar();
+    });
+
+    $("repeatBtn").addEventListener("click", () => {
+      state.repeat = state.repeat === "off" ? "all" : state.repeat === "all" ? "one" : "off";
+      persistPrefs();
+      renderPlayerBar();
+    });
+
+    $("npHeartBtn").addEventListener("click", () => {
+      const song = getCurrentSong();
+      if (song) toggleFavorite(song);
+    });
+
+    $("npThumb").addEventListener("click", () => {
+      const song = getCurrentSong();
+      if (song && !isDirectSong(song)) setVideoMode(state.videoMode === "hidden" ? "mini" : "hidden");
+    });
+
+    $("seekSlider").addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      $("currentTimeEl").textContent = formatTime(val);
+      const song = getCurrentSong();
+      if (isDirectSong(song)) directAudio.currentTime = val;
+      else ytPlayer?.seekTo(val, true);
+    });
+
+    $("volumeSlider").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      state.volume = v;
+      state.muted = v === 0;
+      directAudio.volume = v / 100;
+      if (ytReady && ytPlayer) {
+        ytPlayer.setVolume(v);
+        v === 0 ? ytPlayer.mute() : ytPlayer.unMute();
+      }
+      persistPrefs();
+      renderPlayerBar();
+    });
+
+    $("muteBtn").addEventListener("click", () => {
+      state.muted = !state.muted;
+      directAudio.volume = state.muted ? 0 : (state.volume / 100);
+      if (ytReady && ytPlayer) {
+        state.muted ? ytPlayer.mute() : (ytPlayer.unMute(), ytPlayer.setVolume(state.volume || 80));
+      }
+      renderPlayerBar();
+    });
+
+    $("toggleVideoBtn").addEventListener("click", () => {
+      if (!getCurrentSong()) return;
+      setVideoMode(state.videoMode === "hidden" ? "mini" : "hidden");
+    });
+
+    $("expandBtn").addEventListener("click", () => setVideoMode("expanded"));
+    $("collapseBtn").addEventListener("click", () => setVideoMode("mini"));
+    $("hideVideoBtn").addEventListener("click", () => setVideoMode("hidden"));
+
+    $("openQueueBtn").addEventListener("click", () => { renderQueue(); $("queueBackdrop").classList.add("open"); });
+    $("closeQueueBtn").addEventListener("click", () => $("queueBackdrop").classList.remove("open"));
+    $("queueBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("queueBackdrop")) $("queueBackdrop").classList.remove("open");
+    });
+    $("clearQueueBtn").addEventListener("click", () => {
+      state.queue = [];
+      state.currentIndex = -1;
+      state.isPlaying = false;
+      stopDirectAudio();
+      ytPlayer?.stopVideo();
+      setVideoMode("hidden");
+      renderQueue();
+      renderPlayerBar();
+    });
+
+    $("wakeLockBtn").addEventListener("click", toggleWakeLock);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        $("queueBackdrop").classList.remove("open");
+        $("settingsBackdrop").classList.remove("open");
+        if (state.videoMode === "expanded") setVideoMode("mini");
+      }
+    });
+
+    // Boot
+    renderChips();
+    renderPlayerBar();
+    loadAdminPicks();
+    refreshLocalTracks();
+    loadTrending(false);
+    loadNewSongs(false, false);
+  </script>
+</body>
+</html>
