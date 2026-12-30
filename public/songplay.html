@@ -1374,11 +1374,9 @@
 
   <script>
     /* =========================================================================
-     * 1. CONFIGURATION — PASTE YOUR YOUTUBE DATA API v3 KEY BELOW
-     * Get a free key at https://console.cloud.google.com/
-     * Enable "YouTube Data API v3" under APIs & Services -> Library.
+     * 1. CONFIGURATION (Hidden from end users — silent fallback if unset)
      * ========================================================================= */
-    const YOUTUBE_API_KEY = "PASTE_YOUR_API_KEY_HERE";
+    const YOUTUBE_API_KEY = "";
     const YOUTUBE_NOCOOKIE_HOST = "https://www.youtube-nocookie.com";
     const ADMIN_PICKS_URL = "https://script.google.com/macros/s/AKfycby-08d7_uWUsSJ73kRM_phMbtgcZJe3SM0x_OwXX00qwdMbLjV6yEEDkI5S4O9tMpRT9A/exec";
     const DEFAULT_REGION_CODE = "BD"; // Default: Bangladesh ("BD"); changeable in Settings
@@ -1417,6 +1415,7 @@
     const STORAGE_FAVS = "songplay_favorites_v1";
     const STORAGE_HIST = "songplay_history_v1";
     const STORAGE_PREFS = "songplay_prefs_v1";
+    const STORAGE_TRENDING_CACHE = "songplay_trending_cache_v1";
     const STORAGE_NEW_CACHE = "songplay_new_songs_cache_v1";
     const STORAGE_ADMIN_CACHE = "songplay_admin_picks_cache_v1";
     const LOCAL_DB_NAME = "songplay_local_audio_db";
@@ -1525,14 +1524,17 @@
       regionCode: DEFAULT_REGION_CODE
     });
 
+    const startRegion = prefs.regionCode || DEFAULT_REGION_CODE;
     const cachedAdmin = loadJSON(STORAGE_ADMIN_CACHE, null);
+    const cachedTrendingInit = loadJSON(STORAGE_TRENDING_CACHE, {})[startRegion] || null;
+    const cachedNewInit = loadJSON(STORAGE_NEW_CACHE, {})[startRegion] || null;
 
     const state = {
       tab: "home",
       layout: "grid",
       isSearchMode: false,
       query: "",
-      regionCode: prefs.regionCode || DEFAULT_REGION_CODE,
+      regionCode: startRegion,
       songs: [], // Active search results
       searchLoading: false,
       searchError: null,
@@ -1541,14 +1543,14 @@
       adminPicksLoading: false,
       adminPicksError: null,
       localTracks: [],
-      trendingSongs: [],
-      trendingPageToken: null,
+      trendingSongs: Array.isArray(cachedTrendingInit?.songs) ? cachedTrendingInit.songs : [],
+      trendingPageToken: cachedTrendingInit?.nextPageToken || null,
       trendingLoading: false,
       trendingLoadingMore: false,
       trendingError: null,
-      newSongs: [],
-      newSongsPageToken: null,
-      newSongsFetchedAt: null,
+      newSongs: Array.isArray(cachedNewInit?.songs) ? cachedNewInit.songs : [],
+      newSongsPageToken: cachedNewInit?.nextPageToken || null,
+      newSongsFetchedAt: cachedNewInit?.fetchedAt || null,
       newLoading: false,
       newLoadingMore: false,
       newError: null,
@@ -1672,30 +1674,41 @@
     }
 
     /* =========================================================================
-     * 4. YOUTUBE DATA API v3 — TRENDING, NEW SONGS (DAILY CACHE) & SEARCH
+     * 4. MUSIC DISCOVERY — SILENT FALLBACK TO CACHED, ADMIN PICKS & OFFLINE
      * ========================================================================= */
-    function missingKeyError() {
-      return {
-        title: "YouTube API key required",
-        message: "Open songplay.html in a text editor and paste your YouTube Data API v3 key into the constant at the top of the script:",
-        showCode: true
-      };
+    function hasConfiguredApiKey() {
+      return typeof YOUTUBE_API_KEY === "string" &&
+        YOUTUBE_API_KEY.trim().length > 0 &&
+        YOUTUBE_API_KEY.trim() !== "PASTE_YOUR_API_KEY_HERE" &&
+        YOUTUBE_API_KEY.trim() !== "your_youtube_data_api_v3_key_here";
     }
 
-    function handleApiHttpError(data) {
-      const reason = data?.error?.errors?.[0]?.reason || "";
-      if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") {
-        return {
-          title: "Daily API quota exceeded",
-          message: "Your YouTube Data API v3 key has reached its daily quota. Please try again after reset or check your Google Cloud Console quota.",
-          showCode: false
-        };
+    function getFallbackPool() {
+      const localAsSongs = state.localTracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        channelTitle: t.channelTitle || "Local Offline Audio",
+        thumbnail: "",
+        thumbnailHigh: "",
+        durationSec: t.durationSec || 0,
+        durationLabel: "Offline",
+        source: "local"
+      }));
+      const seen = new Set();
+      const out = [];
+      for (const list of [state.adminPicks, state.trendingSongs, state.newSongs, localAsSongs, state.favorites, state.history]) {
+        for (const s of list) {
+          if (s && s.id && !seen.has(s.id)) {
+            seen.add(s.id);
+            out.push(s);
+          }
+        }
       }
-      return {
-        title: "Check your YouTube API key",
-        message: decodeEntities(data?.error?.message || "YouTube API rejected this request. Verify your key and ensure YouTube Data API v3 is enabled."),
-        showCode: true
-      };
+      return out;
+    }
+
+    function handleApiHttpError() {
+      return new Error("Feed unavailable");
     }
 
     function mapVideoItem(d) {
@@ -1809,13 +1822,17 @@
       }
     }
 
-    // 1. Trending Music: videos.list?chart=mostPopular&videoCategoryId=10&regionCode=...
+    // 1. Trending Music: silent fallback to cached feed when key is missing or quota exceeded
     async function loadTrending(append = false) {
-      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
-        state.trendingSongs = [];
-        state.trendingPageToken = null;
+      const region = state.regionCode || DEFAULT_REGION_CODE;
+      const cacheMap = loadJSON(STORAGE_TRENDING_CACHE, {});
+      const cached = cacheMap[region] || null;
+
+      if (!hasConfiguredApiKey()) {
+        state.trendingSongs = cached?.songs || [];
+        state.trendingPageToken = cached?.nextPageToken || null;
         state.trendingLoading = false;
-        state.trendingError = missingKeyError();
+        state.trendingError = null;
         renderContent();
         return;
       }
@@ -1824,7 +1841,7 @@
         if (!state.trendingPageToken || state.trendingLoadingMore) return;
         state.trendingLoadingMore = true;
       } else {
-        state.trendingLoading = true;
+        state.trendingLoading = !cached || !cached.songs?.length;
         state.trendingError = null;
       }
       renderContent();
@@ -1834,7 +1851,7 @@
           part: "snippet,contentDetails,status",
           chart: "mostPopular",
           videoCategoryId: "10",
-          regionCode: state.regionCode || DEFAULT_REGION_CODE,
+          regionCode: region,
           maxResults: "12",
           key: YOUTUBE_API_KEY
         });
@@ -1842,7 +1859,7 @@
 
         const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?${params}`);
         const data = await res.json();
-        if (!res.ok) throw handleApiHttpError(data);
+        if (!res.ok) throw handleApiHttpError();
 
         const songs = (data.items || [])
           .filter((d) => d.id && (!d.status || d.status.embeddable !== false))
@@ -1850,13 +1867,14 @@
 
         state.trendingSongs = append ? mergeUnique(state.trendingSongs, songs) : songs;
         state.trendingPageToken = data.nextPageToken || null;
-      } catch (err) {
-        if (append) {
-          showToast(err.title || "Could not load more Trending Music");
-        } else {
-          state.trendingSongs = [];
-          state.trendingPageToken = null;
-          state.trendingError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+        if (state.trendingSongs.length > 0) {
+          cacheMap[region] = { songs: state.trendingSongs, nextPageToken: state.trendingPageToken, fetchedAt: Date.now() };
+          saveJSON(STORAGE_TRENDING_CACHE, cacheMap);
+        }
+      } catch {
+        if (!append) {
+          state.trendingSongs = cached?.songs || [];
+          state.trendingPageToken = cached?.nextPageToken || null;
         }
       } finally {
         state.trendingLoading = false;
@@ -1865,7 +1883,7 @@
       }
     }
 
-    // 2. New Songs: search.list (last 7 days, order=date) cached 24h in localStorage
+    // 2. New Songs: search.list (last 7 days, order=date) cached 24h in localStorage with silent fallback
     async function loadNewSongs(append = false, forceRefresh = false) {
       const region = state.regionCode || DEFAULT_REGION_CODE;
       const cacheMap = loadJSON(STORAGE_NEW_CACHE, {});
@@ -1881,11 +1899,12 @@
         return;
       }
 
-      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
-        state.newSongs = [];
-        state.newSongsPageToken = null;
+      if (!hasConfiguredApiKey()) {
+        state.newSongs = cached?.songs || [];
+        state.newSongsPageToken = cached?.nextPageToken || null;
+        state.newSongsFetchedAt = cached?.fetchedAt || null;
         state.newLoading = false;
-        state.newError = missingKeyError();
+        state.newError = null;
         renderContent();
         return;
       }
@@ -1894,7 +1913,7 @@
         if (!state.newSongsPageToken || state.newLoadingMore) return;
         state.newLoadingMore = true;
       } else {
-        state.newLoading = true;
+        state.newLoading = !cached || !cached.songs?.length;
         state.newError = null;
       }
       renderContent();
@@ -1916,7 +1935,7 @@
 
         const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
         const data = await res.json();
-        if (!res.ok) throw handleApiHttpError(data);
+        if (!res.ok) throw handleApiHttpError();
 
         const songs = await enrichWithDetails(Array.isArray(data.items) ? data.items : []);
         const nextToken = data.nextPageToken || null;
@@ -1930,18 +1949,11 @@
           cacheMap[region] = { songs: state.newSongs, nextPageToken: nextToken, fetchedAt };
           saveJSON(STORAGE_NEW_CACHE, cacheMap);
         }
-      } catch (err) {
-        if (append) {
-          showToast(err.title || "Could not load more New Songs");
-        } else if (cached && cached.songs?.length > 0) {
-          state.newSongs = cached.songs;
-          state.newSongsPageToken = cached.nextPageToken || null;
-          state.newSongsFetchedAt = cached.fetchedAt;
-          showToast("Showing cached New Songs (refresh failed)");
-        } else {
-          state.newSongs = [];
-          state.newSongsPageToken = null;
-          state.newError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+      } catch {
+        if (!append) {
+          state.newSongs = cached?.songs || [];
+          state.newSongsPageToken = cached?.nextPageToken || null;
+          state.newSongsFetchedAt = cached?.fetchedAt || null;
         }
       } finally {
         state.newLoading = false;
@@ -1967,10 +1979,20 @@
       renderChips();
       renderContent();
 
-      if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY === "PASTE_YOUR_API_KEY_HERE") {
+      const runLocalFallback = () => {
+        const pool = getFallbackPool();
+        const needle = cleanQuery.toLowerCase().replace(/\bsong\b/g, "").trim();
+        state.songs = !needle || needle === "top hits"
+          ? pool
+          : pool.filter((s) =>
+              s.title.toLowerCase().includes(needle) ||
+              s.channelTitle.toLowerCase().includes(needle)
+            );
+      };
+
+      if (!hasConfiguredApiKey()) {
+        runLocalFallback();
         state.searchLoading = false;
-        state.songs = [];
-        state.searchError = missingKeyError();
         renderContent();
         return;
       }
@@ -1989,12 +2011,11 @@
 
         const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
         const data = await res.json();
-        if (!res.ok) throw handleApiHttpError(data);
+        if (!res.ok) throw handleApiHttpError();
 
         state.songs = await enrichWithDetails(Array.isArray(data.items) ? data.items : []);
-      } catch (err) {
-        state.songs = [];
-        state.searchError = err.title ? err : { title: "Network error", message: "Could not reach YouTube.", showCode: false };
+      } catch {
+        runLocalFallback();
       } finally {
         state.searchLoading = false;
         renderContent();
@@ -2655,20 +2676,16 @@
     }
 
     function buildErrorCard(err, onRetry) {
-      const card = el("div", { class: "notice-card" }, [
-        el("h2", { text: err.title }),
-        el("p", { text: err.message })
+      return el("div", { class: "notice-card" }, [
+        el("h2", { text: err.title || "Temporarily unavailable" }),
+        el("p", { text: err.message || "Showing cached and curated music." }),
+        el("button", {
+          type: "button",
+          class: "btn-primary",
+          text: "Try again",
+          onClick: onRetry
+        })
       ]);
-      if (err.showCode) {
-        card.appendChild(el("div", { class: "notice-code", text: 'const YOUTUBE_API_KEY = "PASTE_YOUR_API_KEY_HERE";' }));
-      }
-      card.appendChild(el("button", {
-        type: "button",
-        class: "btn-primary",
-        text: "Try again",
-        onClick: onRetry
-      }));
-      return card;
     }
 
     function renderContent() {
@@ -2786,97 +2803,89 @@
         }
         area.appendChild(aSec);
 
-        // Section 1: Trending Music
-        const tSec = el("section", { class: "home-section", "aria-label": "Trending Music" });
-        tSec.appendChild(el("div", { class: "section-head" }, [
-          el("div", {}, [
-            el("h2", { class: "section-title", text: "Trending Music" }),
-            el("p", { class: "section-meta", text: `${regionLabel} · Most popular · Pull down to refresh` })
-          ]),
-          el("div", { class: "section-actions" }, [
-            el("button", {
+        // Section 1: Trending Music (hidden quietly if unavailable and uncached)
+        if (state.trendingLoading || state.trendingSongs.length > 0) {
+          const tSec = el("section", { class: "home-section", "aria-label": "Trending Music" });
+          tSec.appendChild(el("div", { class: "section-head" }, [
+            el("div", {}, [
+              el("h2", { class: "section-title", text: "Trending Music" }),
+              el("p", { class: "section-meta", text: `${regionLabel} · Most popular · Pull down to refresh` })
+            ]),
+            el("div", { class: "section-actions" }, [
+              el("button", {
+                type: "button",
+                class: "btn-ghost",
+                text: "↻ Refresh",
+                onClick: async () => {
+                  await Promise.allSettled([loadAdminPicks(), loadTrending(false)]);
+                  showToast("Home refreshed");
+                }
+              }),
+              state.trendingSongs.length > 0 ? el("button", {
+                type: "button",
+                class: "btn-primary",
+                text: "▶ Play all",
+                onClick: () => playFromList(state.trendingSongs, state.trendingSongs[0])
+              }) : null
+            ])
+          ]));
+
+          if (state.trendingLoading && state.trendingSongs.length === 0) {
+            tSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading Trending Music..." })]));
+          } else if (state.trendingSongs.length > 0) {
+            tSec.appendChild(buildSongCollection(state.trendingSongs));
+            if (state.trendingPageToken) {
+              tSec.appendChild(el("div", { class: "load-more-wrap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn-ghost",
+                  disabled: state.trendingLoadingMore ? "true" : null,
+                  text: state.trendingLoadingMore ? "Loading..." : "Load more",
+                  onClick: () => loadTrending(true)
+                })
+              ]));
+            }
+          }
+          area.appendChild(tSec);
+        }
+
+        // Section 2: New Songs (cached daily, hidden quietly if unavailable and uncached)
+        if (state.newLoading || state.newSongs.length > 0) {
+          const nSec = el("section", { class: "home-section", "aria-label": "New Songs" });
+          const cacheMeta = state.newSongsFetchedAt
+            ? `Last 7 days · Updated ${relativeTime(state.newSongsFetchedAt).toLowerCase()} · Refreshes daily`
+            : "Last 7 days · Refreshes daily";
+          nSec.appendChild(el("div", { class: "section-head" }, [
+            el("div", {}, [
+              el("h2", { class: "section-title", text: "New Songs" }),
+              el("p", { class: "section-meta", text: cacheMeta })
+            ]),
+            state.newSongs.length > 0 ? el("button", {
               type: "button",
               class: "btn-ghost",
-              text: "↻ Refresh",
-              onClick: async () => {
-                await Promise.allSettled([loadAdminPicks(), loadTrending(false)]);
-                showToast("Home refreshed");
-              }
-            }),
-            state.trendingSongs.length > 0 ? el("button", {
-              type: "button",
-              class: "btn-primary",
               text: "▶ Play all",
-              onClick: () => playFromList(state.trendingSongs, state.trendingSongs[0])
+              onClick: () => playFromList(state.newSongs, state.newSongs[0])
             }) : null
-          ])
-        ]));
+          ]));
 
-        if (state.trendingLoading) {
-          tSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading Trending Music..." })]));
-        } else if (state.trendingError) {
-          tSec.appendChild(buildErrorCard(state.trendingError, () => { loadTrending(false); loadNewSongs(false, false); }));
-        } else if (state.trendingSongs.length === 0) {
-          tSec.appendChild(el("div", { class: "notice-card" }, [el("p", { text: `No trending songs available for ${regionLabel}.` })]));
-        } else {
-          tSec.appendChild(buildSongCollection(state.trendingSongs));
-          if (state.trendingPageToken) {
-            tSec.appendChild(el("div", { class: "load-more-wrap" }, [
-              el("button", {
-                type: "button",
-                class: "btn-ghost",
-                disabled: state.trendingLoadingMore ? "true" : null,
-                text: state.trendingLoadingMore ? "Loading..." : "Load more",
-                onClick: () => loadTrending(true)
-              })
-            ]));
+          if (state.newLoading && state.newSongs.length === 0) {
+            nSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading New Songs..." })]));
+          } else if (state.newSongs.length > 0) {
+            nSec.appendChild(buildSongCollection(state.newSongs));
+            if (state.newSongsPageToken) {
+              nSec.appendChild(el("div", { class: "load-more-wrap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn-ghost",
+                  disabled: state.newLoadingMore ? "true" : null,
+                  text: state.newLoadingMore ? "Loading..." : "Load more",
+                  onClick: () => loadNewSongs(true)
+                })
+              ]));
+            }
           }
+          area.appendChild(nSec);
         }
-        area.appendChild(tSec);
-
-        // Section 2: New Songs (last 7 days, cached daily)
-        const nSec = el("section", { class: "home-section", "aria-label": "New Songs" });
-        const cacheMeta = state.newSongsFetchedAt
-          ? `Last 7 days · Updated ${relativeTime(state.newSongsFetchedAt).toLowerCase()} · Refreshes daily`
-          : "Last 7 days · Refreshes daily";
-        nSec.appendChild(el("div", { class: "section-head" }, [
-          el("div", {}, [
-            el("h2", { class: "section-title", text: "New Songs" }),
-            el("p", { class: "section-meta", text: cacheMeta })
-          ]),
-          state.newSongs.length > 0 ? el("button", {
-            type: "button",
-            class: "btn-ghost",
-            text: "▶ Play all",
-            onClick: () => playFromList(state.newSongs, state.newSongs[0])
-          }) : null
-        ]));
-
-        if (state.newLoading) {
-          nSec.appendChild(el("div", { class: "state-center" }, [el("div", { class: "spinner" }), el("span", { text: "Loading New Songs..." })]));
-        } else if (state.newError) {
-          if (state.trendingError?.title === state.newError.title) {
-            nSec.appendChild(el("p", { style: "color:#9ca3af;font-size:13.5px;", text: "New Songs will load automatically once your YouTube API key is configured." }));
-          } else {
-            nSec.appendChild(buildErrorCard(state.newError, () => loadNewSongs(false, true)));
-          }
-        } else if (state.newSongs.length === 0) {
-          nSec.appendChild(el("div", { class: "notice-card" }, [el("p", { text: "No new songs found in the last 7 days." })]));
-        } else {
-          nSec.appendChild(buildSongCollection(state.newSongs));
-          if (state.newSongsPageToken) {
-            nSec.appendChild(el("div", { class: "load-more-wrap" }, [
-              el("button", {
-                type: "button",
-                class: "btn-ghost",
-                disabled: state.newLoadingMore ? "true" : null,
-                text: state.newLoadingMore ? "Loading..." : "Load more",
-                onClick: () => loadNewSongs(true)
-              })
-            ]));
-          }
-        }
-        area.appendChild(nSec);
         return;
       }
 

@@ -124,9 +124,11 @@ export function SongCard({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <span className="hidden sm:inline text-xs font-mono tabular-nums text-zinc-400 w-12 text-right">
-            {song.durationLabel}
-          </span>
+          {song.durationLabel ? (
+            <span className="hidden sm:inline text-xs font-mono tabular-nums text-zinc-400 w-12 text-right">
+              {song.durationLabel}
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={(e) => {
@@ -174,9 +176,11 @@ export function SongCard({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent opacity-80 group-hover:opacity-100 transition-opacity duration-200" />
 
-        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-[11px] font-mono tabular-nums text-white/95 backdrop-blur-sm">
-          {song.durationLabel}
-        </span>
+        {song.durationLabel ? (
+          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-[11px] font-mono tabular-nums text-white/95 backdrop-blur-sm">
+            {song.durationLabel}
+          </span>
+        ) : null}
 
         <div
           className={`absolute bottom-2 left-2 w-10 h-10 rounded-full bg-[#1ed760] text-[#07110a] flex items-center justify-center shadow-lg transition-all duration-200 ${
@@ -193,7 +197,7 @@ export function SongCard({
         </div>
       </div>
 
-      <div className="flex items-start gap-2 min-w-0 flex-1">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {isCurrent && isPlaying ? <EqualizerBars /> : null}
@@ -226,7 +230,7 @@ export function SongCard({
           }}
           aria-label={isFavorite ? `Remove ${song.title} from favorites` : `Add ${song.title} to favorites`}
           aria-pressed={isFavorite}
-          className={`-mr-1 -mt-1 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#1ed760] ${
+          className={`-mr-1 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#1ed760] ${
             isFavorite
               ? 'text-[#1ed760] hover:bg-[#1ed760]/10'
               : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'

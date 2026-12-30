@@ -11,6 +11,10 @@ export interface Song {
   source?: 'youtube' | 'local' | 'direct';
   /** Direct audio stream URL (used when source === 'direct'). */
   audioUrl?: string;
+  /** Canonical watch URL for YouTube videos. */
+  url?: string;
+  /** Owning category/collection label for strict player/related isolation. */
+  category?: string;
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';

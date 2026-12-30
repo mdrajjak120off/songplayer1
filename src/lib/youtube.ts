@@ -7,13 +7,14 @@ import type {
 } from '../types/song';
 
 /**
- * ============================================================================
- * YOUTUBE DATA API v3 CONFIGURATION
- * Paste your YouTube Data API v3 key below (or set VITE_YOUTUBE_API_KEY in .env).
- * Make sure "YouTube Data API v3" is enabled in Google Cloud Console.
- * ============================================================================
+ * Build-time YouTube Data API v3 configuration.
+ * The key is read strictly from `import.meta.env.VITE_YOUTUBE_API_KEY`
+ * and is never exposed in any user-facing UI.
  */
-export const YOUTUBE_API_KEY = 'PASTE_YOUR_API_KEY_HERE';
+const PLACEHOLDER_KEYS = new Set([
+  'your_youtube_data_api_v3_key_here',
+  'PASTE_YOUR_API_KEY_HERE',
+]);
 
 export const DEFAULT_SEARCH_QUERY = 'top hits song';
 export const DEFAULT_REGION_CODE = 'BD'; // Default region: Bangladesh ('BD'); changeable in Settings
@@ -40,9 +41,10 @@ export const REGION_OPTIONS: RegionOption[] = [
 ];
 
 export const QUICK_DISCOVERY_QUERIES: string[] = [
-  'Top Hits',
-  'Pop',
+  'আঞ্চলিক গান',
   'Hip-Hop',
+  'Pop',
+  'Top Hits',
   'Lo-Fi Beats',
   'Bollywood Hits',
   'Rock Classics',
@@ -51,19 +53,18 @@ export const QUICK_DISCOVERY_QUERIES: string[] = [
 ];
 
 /**
- * Returns the active YouTube API key, preferring VITE_YOUTUBE_API_KEY when set.
+ * Returns the build-time YouTube API key from `import.meta.env.VITE_YOUTUBE_API_KEY`.
  */
 export function resolveApiKey(): string {
-  const envKey = (import.meta.env.VITE_YOUTUBE_API_KEY as string | undefined)?.trim();
-  if (envKey && envKey !== 'PASTE_YOUR_API_KEY_HERE') {
-    return envKey;
+  const envKey = (import.meta.env.VITE_YOUTUBE_API_KEY as string | undefined)?.trim() ?? '';
+  if (!envKey || PLACEHOLDER_KEYS.has(envKey)) {
+    return '';
   }
-  return YOUTUBE_API_KEY.trim();
+  return envKey;
 }
 
 export function isApiKeyConfigured(): boolean {
-  const key = resolveApiKey();
-  return key.length > 0 && key !== 'PASTE_YOUR_API_KEY_HERE';
+  return resolveApiKey().length > 0;
 }
 
 /**
@@ -162,9 +163,8 @@ function classifyApiError(status: number, reason: string, apiMessage: string): A
   if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') {
     return {
       kind: 'quota_exceeded',
-      title: 'Daily YouTube API quota exceeded',
-      message:
-        'Your YouTube Data API v3 key has reached its daily request limit. Wait for the quota to reset or check your quota settings in Google Cloud Console.',
+      title: 'Feed unavailable',
+      message: 'Showing cached and curated music.',
     };
   }
   if (
@@ -176,16 +176,14 @@ function classifyApiError(status: number, reason: string, apiMessage: string): A
   ) {
     return {
       kind: 'invalid_key',
-      title: 'Check your YouTube API key',
-      message:
-        apiMessage ||
-        'The YouTube Data API v3 rejected this request. Make sure your API key is valid, YouTube Data API v3 is enabled, and referrer restrictions allow this origin.',
+      title: 'Feed unavailable',
+      message: 'Showing cached and curated music.',
     };
   }
   return {
     kind: 'unknown',
-    title: 'Could not load songs from YouTube',
-    message: apiMessage || `YouTube API returned an error (HTTP ${status}). Please try again.`,
+    title: 'Feed unavailable',
+    message: apiMessage ? 'Showing cached and curated music.' : `Request unavailable (${status}).`,
   };
 }
 
@@ -202,9 +200,8 @@ export async function searchMusicSongs(
   if (!isApiKeyConfigured()) {
     throw new YouTubeSearchError({
       kind: 'missing_key',
-      title: 'YouTube API key required',
-      message:
-        'Add your YouTube Data API v3 key to YOUTUBE_API_KEY (or VITE_YOUTUBE_API_KEY in .env) to search songs and load trending music worldwide.',
+      title: 'Feed unavailable',
+      message: 'Showing cached and curated music.',
     });
   }
 
@@ -370,9 +367,8 @@ export async function fetchTrendingMusic(
   if (!isApiKeyConfigured()) {
     throw new YouTubeSearchError({
       kind: 'missing_key',
-      title: 'YouTube API key required',
-      message:
-        'Add your YouTube Data API v3 key to YOUTUBE_API_KEY (or VITE_YOUTUBE_API_KEY in .env) to load Trending Music and New Songs.',
+      title: 'Feed unavailable',
+      message: 'Showing cached and curated music.',
     });
   }
 
@@ -442,9 +438,8 @@ export async function fetchNewSongs(
   if (!isApiKeyConfigured()) {
     throw new YouTubeSearchError({
       kind: 'missing_key',
-      title: 'YouTube API key required',
-      message:
-        'Add your YouTube Data API v3 key to YOUTUBE_API_KEY (or VITE_YOUTUBE_API_KEY in .env) to load Trending Music and New Songs.',
+      title: 'Feed unavailable',
+      message: 'Showing cached and curated music.',
     });
   }
 
@@ -638,6 +633,92 @@ export async function fetchAdminPicks(signal?: AbortSignal): Promise<Song[]> {
   }
 
   return songs;
+}
+
+/**
+ * Fetches real metadata (`[title, channelTitle, durationSec]`) for a batch of YouTube video IDs.
+ * Uses batched YouTube Data API v3 `videos.list` when `VITE_YOUTUBE_API_KEY` is configured,
+ * and silently falls back to YouTube's public oEmbed endpoint for any unresolved IDs.
+ * Never fabricates fake titles or channels.
+ */
+export async function fetchVideoMetadataBatch(
+  videoIds: string[],
+  signal?: AbortSignal
+): Promise<Record<string, [string, string, number]>> {
+  const uniqueIds = Array.from(new Set(videoIds.filter(Boolean)));
+  const result: Record<string, [string, string, number]> = {};
+  if (uniqueIds.length === 0) return result;
+
+  const key = resolveApiKey();
+  if (key) {
+    // YouTube Data API v3 videos.list accepts up to 50 comma-separated IDs per request
+    for (let i = 0; i < uniqueIds.length; i += 50) {
+      if (signal?.aborted) break;
+      const chunk = uniqueIds.slice(i, i + 50);
+      try {
+        const params = new URLSearchParams({
+          part: 'snippet,contentDetails',
+          id: chunk.join(','),
+          key,
+        });
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?${params.toString()}`, {
+          signal,
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const items: VideoDetailsItem[] = Array.isArray(data.items) ? data.items : [];
+        for (const item of items) {
+          if (!item?.id) continue;
+          const title = decodeHtmlEntities(item.snippet?.title || '');
+          const channelTitle = decodeHtmlEntities(item.snippet?.channelTitle || '');
+          const durationSec = item.contentDetails?.duration
+            ? parseIsoDuration(item.contentDetails.duration)
+            : 0;
+          if (title) {
+            result[item.id] = [title, channelTitle, durationSec];
+          }
+        }
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') break;
+        // Silently fall through to oEmbed fallback
+      }
+    }
+  }
+
+  // Silently fill any unresolved IDs via YouTube's public no-key oEmbed endpoint
+  const missingIds = uniqueIds.filter((id) => !result[id]);
+  if (missingIds.length > 0 && !signal?.aborted) {
+    const CONCURRENCY = 6;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missingIds.length && !signal?.aborted) {
+        const id = missingIds[cursor++];
+        try {
+          const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+            `https://www.youtube.com/watch?v=${id}`
+          )}&format=json`;
+          const res = await fetch(oembedUrl, { signal });
+          if (!res.ok) continue;
+          const data = (await res.json()) as { title?: string; author_name?: string };
+          const title = decodeHtmlEntities(String(data.title || '').trim());
+          const channelTitle = decodeHtmlEntities(String(data.author_name || '').trim());
+          if (title) {
+            result[id] = [title, channelTitle, 0];
+          }
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') break;
+          // Ignore unavailable/private videos silently
+        }
+      }
+    };
+    const workers = Array.from(
+      { length: Math.min(CONCURRENCY, missingIds.length) },
+      () => worker()
+    );
+    await Promise.allSettled(workers);
+  }
+
+  return result;
 }
 
 /**

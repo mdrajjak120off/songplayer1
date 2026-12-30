@@ -32,7 +32,6 @@ import {
 } from 'lucide-react';
 import type {
   ActiveTab,
-  ApiErrorState,
   RepeatMode,
   Song,
   VideoMode,
@@ -45,11 +44,11 @@ import {
   QUICK_DISCOVERY_QUERIES,
   REGION_OPTIONS,
   YOUTUBE_NOCOOKIE_HOST,
-  YouTubeSearchError,
   describePlayerError,
   fetchAdminPicks,
   fetchNewSongs,
   fetchTrendingMusic,
+  fetchVideoMetadataBatch,
   formatRelativeTime,
   loadYouTubeIFrameAPI,
   searchMusicSongs,
@@ -62,12 +61,24 @@ import {
   loadHistory,
   loadNewSongsCache,
   loadPrefs,
+  loadTrendingCache,
+  loadVideoMetaCache,
   pushHistoryItem,
   saveAdminPicksCache,
   saveFavorites,
   saveNewSongsCache,
   savePrefs,
+  saveTrendingCache,
+  saveVideoMetaCache,
+  type VideoMetaTuple,
 } from './lib/storage';
+import {
+  ANCHOLIK_GAAN_CATEGORY,
+  ANCHOLIK_GAAN_VIDEO_IDS,
+  ANCHOLIK_PAGE_SIZE,
+  ANCHOLIK_RELATED_PAGE_SIZE,
+  buildAncholikSong,
+} from './data/ancholikGaan';
 import {
   deleteLocalAudioTrack,
   getLocalAudioBlob,
@@ -79,7 +90,7 @@ import {
   installPopupGuard,
 } from './lib/popupGuard';
 import { SongCard } from './components/SongCard';
-import { SetupNotice } from './components/SetupNotice';
+import { SongArtwork } from './components/SongArtwork';
 import { PlayerBar } from './components/PlayerBar';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
@@ -101,6 +112,7 @@ export default function App() {
 
   // Navigation & search state
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [activeCategory, setActiveCategory] = useState<string>('Top Hits');
   const [viewLayout, setViewLayout] = useState<ViewLayout>('grid');
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
@@ -109,25 +121,44 @@ export default function App() {
     initialPrefs.regionCode || DEFAULT_REGION_CODE
   );
 
+  // Ancholik Gaan pagination + lazy metadata cache (never fetches/renders all 3,250 at once)
+  const [ancholikVisibleCount, setAncholikVisibleCount] = useState(ANCHOLIK_PAGE_SIZE);
+  const [relatedVisibleCount, setRelatedVisibleCount] = useState(ANCHOLIK_RELATED_PAGE_SIZE);
+  const [videoMeta, setVideoMeta] = useState<Record<string, VideoMetaTuple>>(() =>
+    loadVideoMetaCache()
+  );
+  const [isAncholikMetaLoading, setIsAncholikMetaLoading] = useState(false);
+  const videoMetaRef = useRef(videoMeta);
+  const metaInFlightRef = useRef<Set<string>>(new Set());
+  const ancholikSentinelRef = useRef<HTMLDivElement | null>(null);
+  videoMetaRef.current = videoMeta;
+
   // Search results state
   const [searchResults, setSearchResults] = useState<Song[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [searchError, setSearchError] = useState<ApiErrorState | null>(null);
 
-  // Trending Music section state (videos.list?chart=mostPopular&videoCategoryId=10)
-  const [trendingSongs, setTrendingSongs] = useState<Song[]>([]);
-  const [trendingPageToken, setTrendingPageToken] = useState<string | null>(null);
+  // Trending Music section state (videos.list?chart=mostPopular&videoCategoryId=10, cached silently)
+  const [trendingSongs, setTrendingSongs] = useState<Song[]>(
+    () => loadTrendingCache(initialPrefs.regionCode || DEFAULT_REGION_CODE)?.songs ?? []
+  );
+  const [trendingPageToken, setTrendingPageToken] = useState<string | null>(
+    () => loadTrendingCache(initialPrefs.regionCode || DEFAULT_REGION_CODE)?.nextPageToken ?? null
+  );
   const [isTrendingLoading, setIsTrendingLoading] = useState(false);
   const [isTrendingLoadingMore, setIsTrendingLoadingMore] = useState(false);
-  const [trendingError, setTrendingError] = useState<ApiErrorState | null>(null);
 
   // New Songs section state (search.list order=date, last 7 days, cached 24h)
-  const [newSongs, setNewSongs] = useState<Song[]>([]);
-  const [newSongsPageToken, setNewSongsPageToken] = useState<string | null>(null);
-  const [newSongsFetchedAt, setNewSongsFetchedAt] = useState<number | null>(null);
+  const [newSongs, setNewSongs] = useState<Song[]>(
+    () => loadNewSongsCache(initialPrefs.regionCode || DEFAULT_REGION_CODE)?.songs ?? []
+  );
+  const [newSongsPageToken, setNewSongsPageToken] = useState<string | null>(
+    () => loadNewSongsCache(initialPrefs.regionCode || DEFAULT_REGION_CODE)?.nextPageToken ?? null
+  );
+  const [newSongsFetchedAt, setNewSongsFetchedAt] = useState<number | null>(
+    () => loadNewSongsCache(initialPrefs.regionCode || DEFAULT_REGION_CODE)?.fetchedAt ?? null
+  );
   const [isNewLoading, setIsNewLoading] = useState(false);
   const [isNewLoadingMore, setIsNewLoadingMore] = useState(false);
-  const [newSongsError, setNewSongsError] = useState<ApiErrorState | null>(null);
 
   // Pull-to-refresh state for Trending Music
   const [pullDistance, setPullDistance] = useState(0);
@@ -192,6 +223,7 @@ export default function App() {
   const repeatRef = useRef(repeat);
   const volumeRef = useRef(volume);
   const isMutedRef = useRef(isMuted);
+  const fallbackPoolRef = useRef<Song[]>([]);
 
   queueRef.current = queue;
   currentIndexRef.current = currentIndex;
@@ -200,8 +232,211 @@ export default function App() {
   volumeRef.current = volume;
   isMutedRef.current = isMuted;
 
-  const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  const ancholikIdSet = useMemo(() => new Set(ANCHOLIK_GAAN_VIDEO_IDS), []);
+
+  // Exact ordered list of all 3,250 Ancholik Gaan songs (lightweight objects; DOM renders only visible page)
+  const ancholikAllSongs = useMemo<Song[]>(
+    () => ANCHOLIK_GAAN_VIDEO_IDS.map((id) => buildAncholikSong(id, videoMeta[id])),
+    [videoMeta]
+  );
+
+  const ancholikVisibleSongs = useMemo<Song[]>(
+    () => ancholikAllSongs.slice(0, ancholikVisibleCount),
+    [ancholikAllSongs, ancholikVisibleCount]
+  );
+
+  const rawCurrentSong =
+    currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  const currentSong = useMemo<Song | null>(() => {
+    if (!rawCurrentSong) return null;
+    if (ancholikIdSet.has(rawCurrentSong.id)) {
+      return buildAncholikSong(rawCurrentSong.id, videoMeta[rawCurrentSong.id]);
+    }
+    return rawCurrentSong;
+  }, [rawCurrentSong, ancholikIdSet, videoMeta]);
+
+  const currentSongCategory = currentSong?.category || '';
+  const isAncholikPlaying = Boolean(
+    currentSong &&
+      (currentSong.category === ANCHOLIK_GAAN_CATEGORY || ancholikIdSet.has(currentSong.id))
+  );
+
   const favoriteIds = useMemo(() => new Set(favorites.map((s) => s.id)), [favorites]);
+
+  // Helper to enrich queued songs when lazy metadata arrives without disturbing playback
+  const enrichSongWithMeta = useCallback(
+    (song: Song): Song => {
+      if (ancholikIdSet.has(song.id) && videoMeta[song.id]) {
+        return buildAncholikSong(song.id, videoMeta[song.id]);
+      }
+      return song;
+    },
+    [ancholikIdSet, videoMeta]
+  );
+
+  // Lazy-fetch real YouTube metadata ONLY for requested visible IDs
+  const fetchMetaForIds = useCallback(async (ids: string[], showSpinner = false) => {
+    const needed = Array.from(new Set(ids)).filter(
+      (id) => id && !videoMetaRef.current[id] && !metaInFlightRef.current.has(id)
+    );
+    if (needed.length === 0) return;
+    needed.forEach((id) => metaInFlightRef.current.add(id));
+    if (showSpinner) setIsAncholikMetaLoading(true);
+    try {
+      const fetched = await fetchVideoMetadataBatch(needed);
+      const keys = Object.keys(fetched);
+      if (keys.length > 0) {
+        setVideoMeta((prev) => {
+          const next = { ...prev };
+          for (const id of keys) {
+            const existing = next[id];
+            const incoming = fetched[id];
+            next[id] = [
+              incoming[0],
+              incoming[1] || existing?.[1] || '',
+              incoming[2] > 0 ? incoming[2] : existing?.[2] || 0,
+            ];
+          }
+          saveVideoMetaCache(next);
+          return next;
+        });
+      }
+    } finally {
+      needed.forEach((id) => metaInFlightRef.current.delete(id));
+      if (showSpinner) setIsAncholikMetaLoading(false);
+    }
+  }, []);
+
+  // Capture real duration from YouTube IFrame Player into compact metadata cache
+  const recordVideoDuration = useCallback((videoId: string, durationSec: number) => {
+    if (!videoId || !Number.isFinite(durationSec) || durationSec <= 0) return;
+    const rounded = Math.round(durationSec);
+    const existing = videoMetaRef.current[videoId];
+    if (existing && existing[2] === rounded) return;
+    if (!existing && !ancholikIdSet.has(videoId)) return;
+    setVideoMeta((prev) => {
+      const prevEntry = prev[videoId];
+      if (prevEntry && prevEntry[2] === rounded) return prev;
+      const next: Record<string, VideoMetaTuple> = {
+        ...prev,
+        [videoId]: [prevEntry?.[0] || '', prevEntry?.[1] || '', rounded],
+      };
+      saveVideoMetaCache(next);
+      return next;
+    });
+  }, [ancholikIdSet]);
+
+  // Combined silent-fallback pool for non-Ancholik categories
+  fallbackPoolRef.current = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Song[] = [];
+    for (const list of [adminPicks, trendingSongs, newSongs, localTracks, favorites, history]) {
+      for (const song of list) {
+        if (song.category === ANCHOLIK_GAAN_CATEGORY || ancholikIdSet.has(song.id)) continue;
+        if (!seen.has(song.id)) {
+          seen.add(song.id);
+          combined.push(song);
+        }
+      }
+    }
+    return combined;
+  }, [adminPicks, trendingSongs, newSongs, localTracks, favorites, history, ancholikIdSet]);
+
+  // Strict category-isolated Up Next / Related list (always excludes currently playing video)
+  const relatedSongs = useMemo<Song[]>(() => {
+    if (!currentSong) return [];
+    if (isAncholikPlaying) {
+      const idx = ANCHOLIK_GAAN_VIDEO_IDS.indexOf(currentSong.id);
+      const orderedIds: string[] = [];
+      const total = ANCHOLIK_GAAN_VIDEO_IDS.length;
+      if (idx >= 0) {
+        for (let offset = 1; offset < total; offset++) {
+          orderedIds.push(ANCHOLIK_GAAN_VIDEO_IDS[(idx + offset) % total]);
+        }
+      } else {
+        for (const id of ANCHOLIK_GAAN_VIDEO_IDS) {
+          if (id !== currentSong.id) orderedIds.push(id);
+        }
+      }
+      return orderedIds.map((id) => buildAncholikSong(id, videoMeta[id]));
+    }
+
+    const activeCat = currentSong.category;
+    const baseList = queue.filter((song) => {
+      if (song.id === currentSong.id) return false;
+      if (activeCat && song.category) {
+        return song.category === activeCat;
+      }
+      return !ancholikIdSet.has(song.id);
+    });
+    // Order starting right after current index so Up Next flows naturally
+    const startIdx = queue.findIndex((s) => s.id === currentSong.id);
+    if (startIdx >= 0 && baseList.length > 0) {
+      const after = queue
+        .slice(startIdx + 1)
+        .filter((s) => s.id !== currentSong.id && (!activeCat || !s.category || s.category === activeCat));
+      const before = queue
+        .slice(0, startIdx)
+        .filter((s) => s.id !== currentSong.id && (!activeCat || !s.category || s.category === activeCat));
+      return [...after, ...before];
+    }
+    return baseList;
+  }, [currentSong, isAncholikPlaying, queue, videoMeta, ancholikIdSet]);
+
+  const visibleRelatedSongs = useMemo<Song[]>(
+    () => relatedSongs.slice(0, relatedVisibleCount),
+    [relatedSongs, relatedVisibleCount]
+  );
+
+  // Reset related pagination when switching tracks
+  useEffect(() => {
+    setRelatedVisibleCount(ANCHOLIK_RELATED_PAGE_SIZE);
+  }, [currentSong?.id]);
+
+  // Fetch metadata ONLY for visible Ancholik Gaan cards
+  useEffect(() => {
+    if (activeTab !== 'home' || isSearchMode || activeCategory !== ANCHOLIK_GAAN_CATEGORY) return;
+    const visibleIds = ANCHOLIK_GAAN_VIDEO_IDS.slice(0, ancholikVisibleCount);
+    void fetchMetaForIds(visibleIds, ancholikVisibleCount === ANCHOLIK_PAGE_SIZE);
+  }, [activeTab, isSearchMode, activeCategory, ancholikVisibleCount, fetchMetaForIds]);
+
+  // Fetch metadata for currently playing Ancholik Gaan song & visible Up Next items in expanded player
+  useEffect(() => {
+    if (!isAncholikPlaying || !currentSong) return;
+    const idsToFetch: string[] = [currentSong.id];
+    if (videoMode === 'expanded') {
+      for (const s of visibleRelatedSongs) {
+        idsToFetch.push(s.id);
+      }
+    }
+    void fetchMetaForIds(idsToFetch, false);
+  }, [isAncholikPlaying, currentSong, videoMode, visibleRelatedSongs, fetchMetaForIds]);
+
+  // Infinite scroll IntersectionObserver for Ancholik Gaan (36 cards per batch)
+  useEffect(() => {
+    if (activeTab !== 'home' || isSearchMode || activeCategory !== ANCHOLIK_GAAN_CATEGORY) return;
+    if (ancholikVisibleCount >= ANCHOLIK_GAAN_VIDEO_IDS.length) return;
+    const el = ancholikSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setAncholikVisibleCount((prev) =>
+            Math.min(ANCHOLIK_GAAN_VIDEO_IDS.length, prev + ANCHOLIK_PAGE_SIZE)
+          );
+        }
+      },
+      { rootMargin: '320px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeTab, isSearchMode, activeCategory, ancholikVisibleCount]);
+
+  // Keep queued Ancholik songs enriched with newly fetched metadata for QueueDrawer
+  const queueForDrawer = useMemo<Song[]>(
+    () => (isAncholikPlaying ? queue.map(enrichSongWithMeta) : queue),
+    [isAncholikPlaying, queue, enrichSongWithMeta]
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -230,36 +465,37 @@ export default function App() {
     return merged;
   };
 
-  // Load Trending Music via videos.list (chart=mostPopular, videoCategoryId=10)
+  // Load Trending Music via videos.list (silent fallback to cached feed on missing key/quota)
   const loadTrending = useCallback(
     async (region: string, options?: { pageToken?: string | null; append?: boolean }) => {
       const append = Boolean(options?.append);
       if (!append) {
+        const cached = loadTrendingCache(region);
         trendingAbortRef.current?.abort();
         const controller = new AbortController();
         trendingAbortRef.current = controller;
-        setIsTrendingLoading(true);
-        setTrendingError(null);
+        setIsTrendingLoading(!cached || cached.songs.length === 0);
 
         try {
           const result = await fetchTrendingMusic(region, null, controller.signal);
+          const tagged = result.songs.map((s) => ({ ...s, category: 'Top Hits' }));
           if (!controller.signal.aborted) {
-            setTrendingSongs(result.songs);
+            setTrendingSongs(tagged);
             setTrendingPageToken(result.nextPageToken);
+            if (tagged.length > 0) {
+              saveTrendingCache(region, tagged, result.nextPageToken);
+            }
           }
         } catch (err) {
           if ((err as Error).name === 'AbortError') return;
-          if (err instanceof YouTubeSearchError) {
-            setTrendingError(err.state);
+          // Silent fallback: keep cached Trending Music if available, otherwise hide section quietly
+          if (cached && cached.songs.length > 0) {
+            setTrendingSongs(cached.songs.map((s) => ({ ...s, category: 'Top Hits' })));
+            setTrendingPageToken(cached.nextPageToken);
           } else {
-            setTrendingError({
-              kind: 'unknown',
-              title: 'Could not load Trending Music',
-              message: 'Please check your connection and try again.',
-            });
+            setTrendingSongs([]);
+            setTrendingPageToken(null);
           }
-          setTrendingSongs([]);
-          setTrendingPageToken(null);
         } finally {
           if (!controller.signal.aborted) {
             setIsTrendingLoading(false);
@@ -271,23 +507,24 @@ export default function App() {
         setIsTrendingLoadingMore(true);
         try {
           const result = await fetchTrendingMusic(region, token);
-          setTrendingSongs((prev) => mergeUniqueSongs(prev, result.songs));
+          const tagged = result.songs.map((s) => ({ ...s, category: 'Top Hits' }));
+          setTrendingSongs((prev) => {
+            const merged = mergeUniqueSongs(prev, tagged);
+            saveTrendingCache(region, merged, result.nextPageToken);
+            return merged;
+          });
           setTrendingPageToken(result.nextPageToken);
-        } catch (err) {
-          showToast(
-            err instanceof YouTubeSearchError
-              ? err.state.title
-              : 'Could not load more Trending Music'
-          );
+        } catch {
+          // Silently ignore pagination failures when offline or quota is reached
         } finally {
           setIsTrendingLoadingMore(false);
         }
       }
     },
-    [isTrendingLoadingMore, showToast]
+    [isTrendingLoadingMore]
   );
 
-  // Load New Songs (last 7 days) with 24-hour localStorage cache to save API quota
+  // Load New Songs (last 7 days) with 24-hour localStorage cache & silent fallback
   const loadNewSongs = useCallback(
     async (
       region: string,
@@ -302,7 +539,6 @@ export default function App() {
           setNewSongs(cached.songs);
           setNewSongsPageToken(cached.nextPageToken);
           setNewSongsFetchedAt(cached.fetchedAt);
-          setNewSongsError(null);
           setIsNewLoading(false);
           return;
         }
@@ -310,41 +546,29 @@ export default function App() {
         newSongsAbortRef.current?.abort();
         const controller = new AbortController();
         newSongsAbortRef.current = controller;
-        setIsNewLoading(true);
-        setNewSongsError(null);
+        setIsNewLoading(!cached || cached.songs.length === 0);
 
         try {
           const result = await fetchNewSongs(region, null, controller.signal);
+          const tagged = result.songs.map((s) => ({ ...s, category: 'Top Hits' }));
           if (!controller.signal.aborted) {
-            setNewSongs(result.songs);
+            setNewSongs(tagged);
             setNewSongsPageToken(result.nextPageToken);
-            if (result.songs.length > 0) {
-              const saved = saveNewSongsCache(region, result.songs, result.nextPageToken);
+            if (tagged.length > 0) {
+              const saved = saveNewSongsCache(region, tagged, result.nextPageToken);
               setNewSongsFetchedAt(saved.fetchedAt);
-            } else {
-              setNewSongsFetchedAt(Date.now());
             }
           }
         } catch (err) {
           if ((err as Error).name === 'AbortError') return;
-          // If stale cache exists and refresh failed (e.g. quota exceeded), keep showing cached songs
+          // Silent fallback: keep cached New Songs if available, otherwise hide section quietly
           if (cached && cached.songs.length > 0) {
-            setNewSongs(cached.songs);
+            setNewSongs(cached.songs.map((s) => ({ ...s, category: 'Top Hits' })));
             setNewSongsPageToken(cached.nextPageToken);
             setNewSongsFetchedAt(cached.fetchedAt);
-            showToast('Showing cached New Songs (refresh failed)');
           } else {
             setNewSongs([]);
             setNewSongsPageToken(null);
-            if (err instanceof YouTubeSearchError) {
-              setNewSongsError(err.state);
-            } else {
-              setNewSongsError({
-                kind: 'unknown',
-                title: 'Could not load New Songs',
-                message: 'Please check your connection and try again.',
-              });
-            }
           }
         } finally {
           if (!controller.signal.aborted) {
@@ -357,8 +581,9 @@ export default function App() {
         setIsNewLoadingMore(true);
         try {
           const result = await fetchNewSongs(region, token);
+          const tagged = result.songs.map((s) => ({ ...s, category: 'Top Hits' }));
           setNewSongs((prev) => {
-            const merged = mergeUniqueSongs(prev, result.songs);
+            const merged = mergeUniqueSongs(prev, tagged);
             const saved = saveNewSongsCache(
               region,
               merged,
@@ -369,16 +594,14 @@ export default function App() {
             return merged;
           });
           setNewSongsPageToken(result.nextPageToken);
-        } catch (err) {
-          showToast(
-            err instanceof YouTubeSearchError ? err.state.title : 'Could not load more New Songs'
-          );
+        } catch {
+          // Silently ignore pagination failures when offline or quota is reached
         } finally {
           setIsNewLoadingMore(false);
         }
       }
     },
-    [isNewLoadingMore, newSongsFetchedAt, showToast]
+    [isNewLoadingMore, newSongsFetchedAt]
   );
 
   // Load Admin Picks (HTTP GET following redirects) & cache for offline display
@@ -389,10 +612,11 @@ export default function App() {
     setIsAdminLoading(true);
     try {
       const picks = await fetchAdminPicks(controller.signal);
+      const tagged = picks.map((s) => ({ ...s, category: 'Admin Picks' }));
       if (!controller.signal.aborted) {
-        setAdminPicks(picks);
-        if (picks.length > 0) {
-          saveAdminPicksCache(picks);
+        setAdminPicks(tagged);
+        if (tagged.length > 0) {
+          saveAdminPicksCache(tagged);
         }
       }
     } catch (err) {
@@ -420,35 +644,41 @@ export default function App() {
     }
   }, [loadAdminPicksList, loadTrending, regionCode, showToast]);
 
-  // Fetch user search query (music only)
-  const runSearch = useCallback(async (queryText: string, region: string) => {
+  // Fetch user search query (silently falls back to cached/curated/offline songs on missing key or quota error)
+  const runSearch = useCallback(async (queryText: string, region: string, categoryLabel?: string) => {
     searchAbortRef.current?.abort();
     const controller = new AbortController();
     searchAbortRef.current = controller;
 
     const effectiveQuery = queryText.trim() || DEFAULT_SEARCH_QUERY;
+    const resolvedCategory = categoryLabel || `Search: ${effectiveQuery}`;
     setActiveQuery(effectiveQuery);
+    setActiveCategory(categoryLabel || '');
     setIsSearchMode(true);
     setIsSearching(true);
-    setSearchError(null);
 
     try {
       const results = await searchMusicSongs(effectiveQuery, region, controller.signal);
+      const tagged = results.map((s) => ({ ...s, category: resolvedCategory }));
       if (!controller.signal.aborted) {
-        setSearchResults(results);
+        setSearchResults(tagged);
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
-      if (err instanceof YouTubeSearchError) {
-        setSearchError(err.state);
-      } else {
-        setSearchError({
-          kind: 'unknown',
-          title: 'Something went wrong',
-          message: 'Could not load music results. Please check your connection and try again.',
-        });
+      // Silent fallback: filter Admin Picks, cached feeds, offline queue, and saved library (never leaks Ancholik Gaan)
+      const pool = fallbackPoolRef.current;
+      const needle = effectiveQuery.toLowerCase().replace(/\bsong\b/g, '').trim();
+      const filtered =
+        !needle || needle === 'top hits'
+          ? pool
+          : pool.filter(
+              (s) =>
+                s.title.toLowerCase().includes(needle) ||
+                s.channelTitle.toLowerCase().includes(needle)
+            );
+      if (!controller.signal.aborted) {
+        setSearchResults(filtered.map((s) => ({ ...s, category: resolvedCategory })));
       }
-      setSearchResults([]);
     } finally {
       if (!controller.signal.aborted) {
         setIsSearching(false);
@@ -467,7 +697,9 @@ export default function App() {
     void loadAdminPicksList();
     void loadTrending(startRegion);
     void loadNewSongs(startRegion);
-    void listLocalAudioTracks().then((tracks) => setLocalTracks(tracks));
+    void listLocalAudioTracks().then((tracks) =>
+      setLocalTracks(tracks.map((s) => ({ ...s, category: 'Offline Queue' })))
+    );
     return () => {
       searchAbortRef.current?.abort();
       trendingAbortRef.current?.abort();
@@ -694,7 +926,10 @@ export default function App() {
                 consecutiveErrorsRef.current = 0;
                 setIsPlaying(true);
                 const d = event.target.getDuration();
-                if (d > 0) setDuration(d);
+                if (d > 0) {
+                  setDuration(d);
+                  if (active?.id) recordVideoDuration(active.id, d);
+                }
               } else if (state === YT.PlayerState.PAUSED) {
                 setIsPlaying(false);
               } else if (state === YT.PlayerState.ENDED) {
@@ -739,7 +974,7 @@ export default function App() {
       }
       playerRef.current = null;
     };
-  }, [showToast]);
+  }, [showToast, recordVideoDuration]);
 
   // Poll playback progress while playing & sync Media Session position state
   useEffect(() => {
@@ -942,6 +1177,7 @@ export default function App() {
   }, [settingsOpen, queueOpen, videoMode]);
 
   // Play song from any visible list & set that list as the active play queue
+  // Strictly keeps Ancholik Gaan inside the full 3,250-video Ancholik Gaan list
   const handlePlayFromList = useCallback(
     (sourceList: Song[], song: Song) => {
       if (currentSong?.id === song.id) {
@@ -958,12 +1194,23 @@ export default function App() {
       }
 
       consecutiveErrorsRef.current = 0;
+      const isAncholikSong =
+        song.category === ANCHOLIK_GAAN_CATEGORY || ancholikIdSet.has(song.id);
+      if (isAncholikSong) {
+        const idx = ANCHOLIK_GAAN_VIDEO_IDS.indexOf(song.id);
+        if (idx !== -1) {
+          setQueue(ancholikAllSongs);
+          loadQueueIndex(idx, ancholikAllSongs);
+          return;
+        }
+      }
+
       const idx = sourceList.findIndex((item) => item.id === song.id);
       if (idx === -1) return;
       setQueue(sourceList);
       loadQueueIndex(idx, sourceList);
     },
-    [currentSong, isPlaying, loadQueueIndex]
+    [currentSong, isPlaying, loadQueueIndex, ancholikIdSet, ancholikAllSongs]
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -1107,17 +1354,24 @@ export default function App() {
     setIsSearchMode(false);
     setActiveQuery('');
     setSearchInput('');
-    setSearchError(null);
+    setActiveCategory('Top Hits');
   };
 
   const handleQuickDiscovery = (label: string) => {
     setActiveTab('home');
+    if (label === ANCHOLIK_GAAN_CATEGORY) {
+      setIsSearchMode(false);
+      setActiveQuery('');
+      setSearchInput('');
+      setActiveCategory(ANCHOLIK_GAAN_CATEGORY);
+      return;
+    }
     if (label === 'Top Hits') {
       handleBackToHomeFeed();
       return;
     }
     setSearchInput(label);
-    void runSearch(`${label} song`, regionCode);
+    void runSearch(`${label} song`, regionCode, label);
   };
 
   const handleRegionChange = (nextRegion: string) => {
@@ -1125,13 +1379,20 @@ export default function App() {
     void loadTrending(nextRegion);
     void loadNewSongs(nextRegion);
     if (isSearchMode && activeQuery) {
-      void runSearch(activeQuery, nextRegion);
+      void runSearch(activeQuery, nextRegion, activeCategory || undefined);
     }
   };
 
   // Touch handlers for pull-to-refresh on Trending Music
   const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-    if (activeTab !== 'home' || isSearchMode || isPullRefreshing) return;
+    if (
+      activeTab !== 'home' ||
+      isSearchMode ||
+      activeCategory === ANCHOLIK_GAAN_CATEGORY ||
+      isPullRefreshing
+    ) {
+      return;
+    }
     if (window.scrollY <= 4) {
       pullStartYRef.current = e.touches[0].clientY;
     } else {
@@ -1140,7 +1401,14 @@ export default function App() {
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
-    if (pullStartYRef.current === null || activeTab !== 'home' || isSearchMode) return;
+    if (
+      pullStartYRef.current === null ||
+      activeTab !== 'home' ||
+      isSearchMode ||
+      activeCategory === ANCHOLIK_GAAN_CATEGORY
+    ) {
+      return;
+    }
     const delta = e.touches[0].clientY - pullStartYRef.current;
     if (delta > 0 && window.scrollY <= 4) {
       setPullDistance(Math.min(92, Math.round(delta * 0.55)));
@@ -1199,9 +1467,11 @@ export default function App() {
   const renderSongCollection = (
     list: Song[],
     keyPrefix: string,
-    showTimestamp = false
-  ) =>
-    viewLayout === 'grid' ? (
+    showTimestamp = false,
+    queueOverride?: Song[]
+  ) => {
+    const queueTarget = queueOverride ?? list;
+    return viewLayout === 'grid' ? (
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
         {list.map((song, idx) => (
           <SongCard
@@ -1213,7 +1483,7 @@ export default function App() {
             isPlaying={isPlaying}
             isFavorite={favoriteIds.has(song.id)}
             showTimestamp={showTimestamp}
-            onPlay={(picked) => handlePlayFromList(list, picked)}
+            onPlay={(picked) => handlePlayFromList(queueTarget, picked)}
             onToggleFavorite={handleToggleFavorite}
           />
         ))}
@@ -1230,12 +1500,13 @@ export default function App() {
             isPlaying={isPlaying}
             isFavorite={favoriteIds.has(song.id)}
             showTimestamp={showTimestamp}
-            onPlay={(picked) => handlePlayFromList(list, picked)}
+            onPlay={(picked) => handlePlayFromList(queueTarget, picked)}
             onToggleFavorite={handleToggleFavorite}
           />
         ))}
       </div>
     );
+  };
 
   const nonHomeList = activeTab === 'favorites' ? favorites : history;
   const nonHomeTitle = activeTab === 'favorites' ? 'Favorites' : 'Recently played';
@@ -1436,9 +1707,13 @@ export default function App() {
               <div className="flex items-center gap-2 overflow-x-auto sp-scroll pb-1 min-w-0">
                 {QUICK_DISCOVERY_QUERIES.map((label) => {
                   const selected =
-                    label === 'Top Hits'
-                      ? !isSearchMode
-                      : isSearchMode && activeQuery.toLowerCase() === `${label} song`.toLowerCase();
+                    label === ANCHOLIK_GAAN_CATEGORY
+                      ? !isSearchMode && activeCategory === ANCHOLIK_GAAN_CATEGORY
+                      : label === 'Top Hits'
+                      ? !isSearchMode && activeCategory === 'Top Hits'
+                      : isSearchMode &&
+                        (activeCategory === label ||
+                          activeQuery.toLowerCase() === `${label} song`.toLowerCase());
                   return (
                     <button
                       key={label}
@@ -1530,21 +1805,61 @@ export default function App() {
                 <Loader2 size={28} className="animate-spin text-[#1ed760]" />
                 <p className="text-sm">Searching music...</p>
               </div>
-            ) : searchError ? (
-              <SetupNotice
-                error={searchError}
-                onRetry={() => void runSearch(activeQuery, regionCode)}
-              />
             ) : searchResults.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.07] bg-[#14161b] py-16 px-6 text-center max-w-xl">
                 <Search size={22} className="mx-auto mb-3 text-zinc-400" />
                 <h2 className="font-display text-lg font-semibold text-white">No songs found</h2>
                 <p className="text-sm text-zinc-400 mt-1.5">
-                  Try searching a different song title, artist name, or movie soundtrack.
+                  Try another song title or browse Admin Picks and your saved library.
                 </p>
               </div>
             ) : (
               renderSongCollection(searchResults, 'search')
+            )}
+          </section>
+        ) : activeTab === 'home' && activeCategory === ANCHOLIK_GAAN_CATEGORY ? (
+          <section aria-label={ANCHOLIK_GAAN_CATEGORY}>
+            <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+              <div className="min-w-0">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
+                  {ANCHOLIK_GAAN_CATEGORY}
+                </h1>
+                <p className="text-[13px] text-zinc-400 mt-1">
+                  Showing {ancholikVisibleSongs.length.toLocaleString()} of{' '}
+                  {ANCHOLIK_GAAN_VIDEO_IDS.length.toLocaleString()} videos
+                  {isAncholikMetaLoading ? ' · Loading details...' : ''}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handlePlayFromList(ancholikAllSongs, ancholikAllSongs[0])}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] text-[#07110a] text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <Play size={14} fill="currentColor" />
+                  Play all
+                </button>
+              </div>
+            </div>
+
+            {renderSongCollection(ancholikVisibleSongs, 'ancholik', false, ancholikAllSongs)}
+
+            {ancholikVisibleCount < ANCHOLIK_GAAN_VIDEO_IDS.length && (
+              <div className="mt-8 flex flex-col items-center gap-3">
+                <div ref={ancholikSentinelRef} className="h-2 w-full" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAncholikVisibleCount((prev) =>
+                      Math.min(ANCHOLIK_GAAN_VIDEO_IDS.length, prev + ANCHOLIK_PAGE_SIZE)
+                    )
+                  }
+                  className="inline-flex items-center gap-2 min-h-[42px] px-6 rounded-full bg-[#181b22] hover:bg-[#232732] border border-white/[0.1] text-sm font-medium text-white transition-colors"
+                >
+                  Load more ({(ANCHOLIK_GAAN_VIDEO_IDS.length - ancholikVisibleCount).toLocaleString()} remaining)
+                </button>
+              </div>
             )}
           </section>
         ) : activeTab === 'home' ? (
@@ -1600,166 +1915,195 @@ export default function App() {
               </section>
             )}
 
-            {/* Section 1: Trending Music (videos.list chart=mostPopular, regionCode default BD) */}
-            <section aria-label="Trending Music">
-              <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
-                <div className="min-w-0">
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
-                    Trending Music
-                  </h2>
-                  <p className="text-[13px] text-zinc-400 mt-1">
-                    {activeRegionLabel} ({regionCode}) · Most popular · Pull down to refresh
-                  </p>
+            {/* Section 1: Trending Music (shown when loading or cached/live songs are available) */}
+            {(isTrendingLoading || trendingSongs.length > 0) && (
+              <section aria-label="Trending Music">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
+                      Trending Music
+                    </h2>
+                    <p className="text-[13px] text-zinc-400 mt-1">
+                      {activeRegionLabel} ({regionCode}) · Most popular · Pull down to refresh
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshTrending()}
+                      disabled={isTrendingLoading || isPullRefreshing}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 transition-colors whitespace-nowrap disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        size={13}
+                        className={isTrendingLoading || isPullRefreshing ? 'animate-spin' : ''}
+                      />
+                      Refresh
+                    </button>
+                    {trendingSongs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handlePlayFromList(trendingSongs, trendingSongs[0])}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] text-[#07110a] text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white"
+                      >
+                        <Play size={14} fill="currentColor" />
+                        Play all
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                {isTrendingLoading && trendingSongs.length === 0 ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                    <Loader2 size={26} className="animate-spin text-[#1ed760]" />
+                    <p className="text-sm">Loading Trending Music...</p>
+                  </div>
+                ) : (
+                  <>
+                    {renderSongCollection(trendingSongs, 'trending')}
+                    {trendingPageToken && (
+                      <div className="mt-6 flex justify-center">
+                        <button
+                          type="button"
+                          disabled={isTrendingLoadingMore}
+                          onClick={() =>
+                            void loadTrending(regionCode, {
+                              pageToken: trendingPageToken,
+                              append: true,
+                            })
+                          }
+                          className="inline-flex items-center gap-2 min-h-[42px] px-6 rounded-full bg-[#181b22] hover:bg-[#232732] border border-white/[0.1] text-sm font-medium text-white transition-colors disabled:opacity-60"
+                        >
+                          {isTrendingLoadingMore ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin text-[#1ed760]" />
+                              Loading...
+                            </>
+                          ) : (
+                            'Load more'
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* Section 2: New Songs (cached 24h, silently hidden if unavailable and uncached) */}
+            {(isNewLoading || newSongs.length > 0) && (
+              <section aria-label="New Songs">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
+                      New Songs
+                    </h2>
+                    <p className="text-[13px] text-zinc-400 mt-1">{newSongsCacheMeta}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {newSongs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handlePlayFromList(newSongs, newSongs[0])}
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <Play size={14} fill="currentColor" />
+                        Play all
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {isNewLoading && newSongs.length === 0 ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                    <Loader2 size={26} className="animate-spin text-[#1ed760]" />
+                    <p className="text-sm">Loading New Songs...</p>
+                  </div>
+                ) : (
+                  <>
+                    {renderSongCollection(newSongs, 'new')}
+                    {newSongsPageToken && (
+                      <div className="mt-6 flex justify-center">
+                        <button
+                          type="button"
+                          disabled={isNewLoadingMore}
+                          onClick={() =>
+                            void loadNewSongs(regionCode, {
+                              pageToken: newSongsPageToken,
+                              append: true,
+                            })
+                          }
+                          className="inline-flex items-center gap-2 min-h-[42px] px-6 rounded-full bg-[#181b22] hover:bg-[#232732] border border-white/[0.1] text-sm font-medium text-white transition-colors disabled:opacity-60"
+                        >
+                          {isNewLoadingMore ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin text-[#1ed760]" />
+                              Loading...
+                            </>
+                          ) : (
+                            'Load more'
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* Section 3: Local Offline Queue (always playable ad-free, including silent fallback mode) */}
+            {localTracks.length > 0 && (
+              <section aria-label="Offline Queue">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
+                      Offline Queue
+                    </h2>
+                    <p className="text-[13px] text-zinc-400 mt-1">
+                      {localTracks.length} {localTracks.length === 1 ? 'track' : 'tracks'} stored locally · Ad-free playback
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => void handleRefreshTrending()}
-                    disabled={isTrendingLoading || isPullRefreshing}
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 transition-colors whitespace-nowrap disabled:opacity-50"
+                    onClick={() => handlePlayFromList(localTracks, localTracks[0])}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                   >
-                    <RefreshCw
-                      size={13}
-                      className={isTrendingLoading || isPullRefreshing ? 'animate-spin' : ''}
-                    />
-                    Refresh
+                    <Play size={14} fill="currentColor" />
+                    Play all
                   </button>
-                  {trendingSongs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handlePlayFromList(trendingSongs, trendingSongs[0])}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] text-[#07110a] text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white"
-                    >
-                      <Play size={14} fill="currentColor" />
-                      Play all
-                    </button>
-                  )}
                 </div>
-              </div>
+                {renderSongCollection(localTracks, 'local')}
+              </section>
+            )}
 
-              {isTrendingLoading ? (
-                <div className="py-16 flex flex-col items-center justify-center gap-3 text-zinc-400">
-                  <Loader2 size={26} className="animate-spin text-[#1ed760]" />
-                  <p className="text-sm">Loading Trending Music...</p>
-                </div>
-              ) : trendingError ? (
-                <SetupNotice
-                  error={trendingError}
-                  onRetry={() => {
-                    void loadTrending(regionCode);
-                    void loadNewSongs(regionCode);
-                  }}
-                />
-              ) : trendingSongs.length === 0 ? (
-                <div className="rounded-2xl border border-white/[0.07] bg-[#14161b] py-12 px-6 text-center max-w-xl">
-                  <p className="text-sm text-zinc-300">No trending songs available for {activeRegionLabel}.</p>
-                </div>
-              ) : (
-                <>
-                  {renderSongCollection(trendingSongs, 'trending')}
-                  {trendingPageToken && (
-                    <div className="mt-6 flex justify-center">
-                      <button
-                        type="button"
-                        disabled={isTrendingLoadingMore}
-                        onClick={() =>
-                          void loadTrending(regionCode, {
-                            pageToken: trendingPageToken,
-                            append: true,
-                          })
-                        }
-                        className="inline-flex items-center gap-2 min-h-[42px] px-6 rounded-full bg-[#181b22] hover:bg-[#232732] border border-white/[0.1] text-sm font-medium text-white transition-colors disabled:opacity-60"
-                      >
-                        {isTrendingLoadingMore ? (
-                          <>
-                            <Loader2 size={15} className="animate-spin text-[#1ed760]" />
-                            Loading...
-                          </>
-                        ) : (
-                          'Load more'
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
-
-            {/* Section 2: New Songs (search.list last 7 days, cached 24h) */}
-            <section aria-label="New Songs">
-              <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
-                <div className="min-w-0">
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white truncate">
-                    New Songs
+            {/* Graceful music-first state if all feeds are empty (never mentions API keys or quotas) */}
+            {!isAdminLoading &&
+              !isTrendingLoading &&
+              !isNewLoading &&
+              adminPicks.length === 0 &&
+              trendingSongs.length === 0 &&
+              newSongs.length === 0 &&
+              localTracks.length === 0 && (
+                <section className="rounded-2xl border border-white/[0.08] bg-[#14161b] py-14 px-6 text-center max-w-xl">
+                  <h2 className="font-display text-xl font-semibold text-white">
+                    Your offline library is ready
                   </h2>
-                  <p className="text-[13px] text-zinc-400 mt-1">{newSongsCacheMeta}</p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {newSongs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handlePlayFromList(newSongs, newSongs[0])}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                    >
-                      <Play size={14} fill="currentColor" />
-                      Play all
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {isNewLoading ? (
-                <div className="py-16 flex flex-col items-center justify-center gap-3 text-zinc-400">
-                  <Loader2 size={26} className="animate-spin text-[#1ed760]" />
-                  <p className="text-sm">Loading New Songs...</p>
-                </div>
-              ) : newSongsError ? (
-                trendingError?.kind === newSongsError.kind ? (
-                  <p className="text-sm text-zinc-400">
-                    New Songs will load automatically once your YouTube API key is configured.
+                  <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
+                    Pull down to refresh curated selections, or add your own audio files in Settings
+                    for ad-free offline listening.
                   </p>
-                ) : (
-                  <SetupNotice
-                    error={newSongsError}
-                    onRetry={() => void loadNewSongs(regionCode, { forceRefresh: true })}
-                  />
-                )
-              ) : newSongs.length === 0 ? (
-                <div className="rounded-2xl border border-white/[0.07] bg-[#14161b] py-12 px-6 text-center max-w-xl">
-                  <p className="text-sm text-zinc-300">No new songs found in the last 7 days.</p>
-                </div>
-              ) : (
-                <>
-                  {renderSongCollection(newSongs, 'new')}
-                  {newSongsPageToken && (
-                    <div className="mt-6 flex justify-center">
-                      <button
-                        type="button"
-                        disabled={isNewLoadingMore}
-                        onClick={() =>
-                          void loadNewSongs(regionCode, {
-                            pageToken: newSongsPageToken,
-                            append: true,
-                          })
-                        }
-                        className="inline-flex items-center gap-2 min-h-[42px] px-6 rounded-full bg-[#181b22] hover:bg-[#232732] border border-white/[0.1] text-sm font-medium text-white transition-colors disabled:opacity-60"
-                      >
-                        {isNewLoadingMore ? (
-                          <>
-                            <Loader2 size={15} className="animate-spin text-[#1ed760]" />
-                            Loading...
-                          </>
-                        ) : (
-                          'Load more'
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    className="mt-5 inline-flex items-center gap-2 min-h-[40px] px-5 rounded-full bg-[#1ed760] hover:bg-[#1fdf64] text-[#07110a] text-sm font-semibold transition-colors"
+                  >
+                    <Settings size={15} />
+                    Open Local Audio Queue
+                  </button>
+                </section>
               )}
-            </section>
           </div>
         ) : (
           /* Favorites & History Tabs */
@@ -1993,28 +2337,141 @@ export default function App() {
         <div
           className={
             videoMode === 'expanded'
-              ? 'flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 pb-24 sm:pb-28'
+              ? 'flex-1 min-h-0 flex flex-col lg:flex-row gap-5 p-4 sm:p-6 pb-24 sm:pb-28 overflow-y-auto lg:overflow-hidden'
               : 'aspect-video w-full bg-black'
           }
         >
           <div
             className={
               videoMode === 'expanded'
-                ? 'w-full max-w-5xl aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl border border-white/[0.08]'
+                ? 'w-full lg:flex-1 lg:min-w-0 flex items-start lg:items-center justify-center shrink-0 lg:shrink'
                 : 'w-full h-full'
             }
           >
-            <div ref={ytContainerRef} className="w-full h-full" />
+            <div
+              className={
+                videoMode === 'expanded'
+                  ? 'w-full max-w-5xl aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl border border-white/[0.08]'
+                  : 'w-full h-full'
+              }
+            >
+              <div ref={ytContainerRef} className="w-full h-full" />
+            </div>
           </div>
+
+          {videoMode === 'expanded' && currentSong && relatedSongs.length > 0 && (
+            <aside
+              aria-label={currentSongCategory ? `Up next in ${currentSongCategory}` : 'Up next'}
+              className="w-full lg:w-[360px] xl:w-[400px] lg:h-full flex flex-col rounded-2xl bg-[#12141a] border border-white/[0.08] overflow-hidden shrink-0"
+            >
+              <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-semibold text-white truncate">
+                    {currentSongCategory || 'Up next'}
+                  </h2>
+                  <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">
+                    {relatedSongs.length.toLocaleString()} more{' '}
+                    {relatedSongs.length === 1 ? 'video' : 'videos'} in this category
+                  </p>
+                </div>
+              </div>
+
+              <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto sp-scroll p-2.5 space-y-1.5">
+                {visibleRelatedSongs.map((song, idx) => {
+                  const fav = favoriteIds.has(song.id);
+                  return (
+                    <div
+                      key={`related-${song.id}-${idx}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() =>
+                        handlePlayFromList(
+                          isAncholikPlaying ? ancholikAllSongs : queue,
+                          song
+                        )
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handlePlayFromList(
+                            isAncholikPlaying ? ancholikAllSongs : queue,
+                            song
+                          );
+                        }
+                      }}
+                      className="group flex items-center gap-3 p-2 rounded-xl bg-[#15171c] hover:bg-[#1e2129] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1ed760]"
+                    >
+                      <div className="relative w-24 aspect-video rounded-lg overflow-hidden shrink-0 bg-[#101216]">
+                        <SongArtwork
+                          src={song.thumbnail}
+                          alt={song.title}
+                          className="w-full h-full transition-transform duration-200 group-hover:scale-[1.04]"
+                          iconSize={16}
+                        />
+                        {song.durationLabel ? (
+                          <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[10px] font-mono tabular-nums text-white/95">
+                            {song.durationLabel}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-medium leading-snug text-[#f2f3f5] line-clamp-2">
+                          {song.title}
+                        </p>
+                        <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">
+                          {song.channelTitle}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavorite(song);
+                        }}
+                        aria-label={
+                          fav
+                            ? `Remove ${song.title} from favorites`
+                            : `Add ${song.title} to favorites`
+                        }
+                        aria-pressed={fav}
+                        className={`min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full shrink-0 transition-colors ${
+                          fav
+                            ? 'text-[#1ed760] hover:bg-[#1ed760]/10'
+                            : 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <Heart size={16} fill={fav ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {relatedVisibleCount < relatedSongs.length && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRelatedVisibleCount((prev) =>
+                        Math.min(relatedSongs.length, prev + ANCHOLIK_RELATED_PAGE_SIZE)
+                      )
+                    }
+                    className="w-full min-h-[38px] mt-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 transition-colors"
+                  >
+                    Load more ({(relatedSongs.length - relatedVisibleCount).toLocaleString()} remaining)
+                  </button>
+                )}
+              </div>
+            </aside>
+          )}
         </div>
       </div>
 
       {/* Queue Drawer */}
       <QueueDrawer
         isOpen={queueOpen}
-        queue={queue}
+        queue={queueForDrawer}
         currentIndex={currentIndex}
         isPlaying={isPlaying}
+        categoryLabel={currentSongCategory || undefined}
         onClose={() => setQueueOpen(false)}
         onSelectIndex={(idx) => {
           consecutiveErrorsRef.current = 0;
