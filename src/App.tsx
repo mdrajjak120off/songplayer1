@@ -78,6 +78,7 @@ import {
   ANCHOLIK_PAGE_SIZE,
   ANCHOLIK_RELATED_PAGE_SIZE,
   buildAncholikSong,
+  shuffleAncholikIds,
 } from './data/ancholikGaan';
 import {
   deleteLocalAudioTrack,
@@ -110,9 +111,9 @@ type NavigatorWithWakeLock = Navigator & {
 export default function App() {
   const initialPrefs = useMemo(() => loadPrefs(), []);
 
-  // Navigation & search state
+  // Navigation & search state (every fresh app open starts on Ancholik Gaan)
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
-  const [activeCategory, setActiveCategory] = useState<string>('Top Hits');
+  const [activeCategory, setActiveCategory] = useState<string>(ANCHOLIK_GAAN_CATEGORY);
   const [viewLayout, setViewLayout] = useState<ViewLayout>('grid');
   const [searchInput, setSearchInput] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
@@ -121,7 +122,11 @@ export default function App() {
     initialPrefs.regionCode || DEFAULT_REGION_CODE
   );
 
-  // Ancholik Gaan pagination + lazy metadata cache (never fetches/renders all 3,250 at once)
+  // Ancholik Gaan per-entry Fisher-Yates shuffled order + pagination + lazy metadata cache
+  const [ancholikOrder, setAncholikOrder] = useState<string[]>(() => shuffleAncholikIds());
+  const ancholikOrderRef = useRef(ancholikOrder);
+  ancholikOrderRef.current = ancholikOrder;
+  const wasViewingAncholikRef = useRef(true);
   const [ancholikVisibleCount, setAncholikVisibleCount] = useState(ANCHOLIK_PAGE_SIZE);
   const [relatedVisibleCount, setRelatedVisibleCount] = useState(ANCHOLIK_RELATED_PAGE_SIZE);
   const [videoMeta, setVideoMeta] = useState<Record<string, VideoMetaTuple>>(() =>
@@ -132,6 +137,19 @@ export default function App() {
   const metaInFlightRef = useRef<Set<string>>(new Set());
   const ancholikSentinelRef = useRef<HTMLDivElement | null>(null);
   videoMetaRef.current = videoMeta;
+
+  // Shuffle Ancholik Gaan once on every entry (never while already inside scrolling/loading/playing)
+  const isViewingAncholik =
+    activeTab === 'home' && !isSearchMode && activeCategory === ANCHOLIK_GAAN_CATEGORY;
+  useEffect(() => {
+    if (isViewingAncholik && !wasViewingAncholikRef.current) {
+      const prevFirst = ancholikOrderRef.current[0] ?? null;
+      const nextOrder = shuffleAncholikIds(prevFirst);
+      setAncholikOrder(nextOrder);
+      setAncholikVisibleCount(ANCHOLIK_PAGE_SIZE);
+    }
+    wasViewingAncholikRef.current = isViewingAncholik;
+  }, [isViewingAncholik]);
 
   // Search results state
   const [searchResults, setSearchResults] = useState<Song[]>([]);
@@ -234,10 +252,10 @@ export default function App() {
 
   const ancholikIdSet = useMemo(() => new Set(ANCHOLIK_GAAN_VIDEO_IDS), []);
 
-  // Exact ordered list of all 3,250 Ancholik Gaan songs (lightweight objects; DOM renders only visible page)
+  // Exact current shuffled list of all 3,250 Ancholik Gaan songs (stable for the whole entry)
   const ancholikAllSongs = useMemo<Song[]>(
-    () => ANCHOLIK_GAAN_VIDEO_IDS.map((id) => buildAncholikSong(id, videoMeta[id])),
-    [videoMeta]
+    () => ancholikOrder.map((id) => buildAncholikSong(id, videoMeta[id])),
+    [ancholikOrder, videoMeta]
   );
 
   const ancholikVisibleSongs = useMemo<Song[]>(
@@ -346,15 +364,15 @@ export default function App() {
   const relatedSongs = useMemo<Song[]>(() => {
     if (!currentSong) return [];
     if (isAncholikPlaying) {
-      const idx = ANCHOLIK_GAAN_VIDEO_IDS.indexOf(currentSong.id);
+      const idx = ancholikOrder.indexOf(currentSong.id);
       const orderedIds: string[] = [];
-      const total = ANCHOLIK_GAAN_VIDEO_IDS.length;
+      const total = ancholikOrder.length;
       if (idx >= 0) {
         for (let offset = 1; offset < total; offset++) {
-          orderedIds.push(ANCHOLIK_GAAN_VIDEO_IDS[(idx + offset) % total]);
+          orderedIds.push(ancholikOrder[(idx + offset) % total]);
         }
       } else {
-        for (const id of ANCHOLIK_GAAN_VIDEO_IDS) {
+        for (const id of ancholikOrder) {
           if (id !== currentSong.id) orderedIds.push(id);
         }
       }
@@ -381,7 +399,7 @@ export default function App() {
       return [...after, ...before];
     }
     return baseList;
-  }, [currentSong, isAncholikPlaying, queue, videoMeta, ancholikIdSet]);
+  }, [currentSong, isAncholikPlaying, queue, videoMeta, ancholikIdSet, ancholikOrder]);
 
   const visibleRelatedSongs = useMemo<Song[]>(
     () => relatedSongs.slice(0, relatedVisibleCount),
@@ -393,12 +411,12 @@ export default function App() {
     setRelatedVisibleCount(ANCHOLIK_RELATED_PAGE_SIZE);
   }, [currentSong?.id]);
 
-  // Fetch metadata ONLY for visible Ancholik Gaan cards
+  // Fetch metadata ONLY for visible Ancholik Gaan cards in the current shuffled order
   useEffect(() => {
     if (activeTab !== 'home' || isSearchMode || activeCategory !== ANCHOLIK_GAAN_CATEGORY) return;
-    const visibleIds = ANCHOLIK_GAAN_VIDEO_IDS.slice(0, ancholikVisibleCount);
+    const visibleIds = ancholikOrder.slice(0, ancholikVisibleCount);
     void fetchMetaForIds(visibleIds, ancholikVisibleCount === ANCHOLIK_PAGE_SIZE);
-  }, [activeTab, isSearchMode, activeCategory, ancholikVisibleCount, fetchMetaForIds]);
+  }, [activeTab, isSearchMode, activeCategory, ancholikOrder, ancholikVisibleCount, fetchMetaForIds]);
 
   // Fetch metadata for currently playing Ancholik Gaan song & visible Up Next items in expanded player
   useEffect(() => {
@@ -1197,7 +1215,7 @@ export default function App() {
       const isAncholikSong =
         song.category === ANCHOLIK_GAAN_CATEGORY || ancholikIdSet.has(song.id);
       if (isAncholikSong) {
-        const idx = ANCHOLIK_GAAN_VIDEO_IDS.indexOf(song.id);
+        const idx = ancholikOrder.indexOf(song.id);
         if (idx !== -1) {
           setQueue(ancholikAllSongs);
           loadQueueIndex(idx, ancholikAllSongs);
@@ -1210,7 +1228,7 @@ export default function App() {
       setQueue(sourceList);
       loadQueueIndex(idx, sourceList);
     },
-    [currentSong, isPlaying, loadQueueIndex, ancholikIdSet, ancholikAllSongs]
+    [currentSong, isPlaying, loadQueueIndex, ancholikIdSet, ancholikOrder, ancholikAllSongs]
   );
 
   const handleTogglePlay = useCallback(() => {

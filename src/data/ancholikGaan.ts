@@ -338,6 +338,47 @@ export const ANCHOLIK_GAAN_VIDEO_IDS: readonly string[] = [
   'z6tRe4IayOk', 'GORusAQEzP8', 'HYnhfDLBFjM', '8RoW4ylR6WQ', 'cmOwFM9FjUs', 'PtM5uBrh4jc', 'dgWybmM-iFY', 'CnCtTeTAHQg', 'ez1qX43rx_g', 'UeiTRofp0TY',
 ];
 
+const LAST_FIRST_STORAGE_KEY = 'songplay_ancholik_last_first_v1';
+
+/**
+ * Fisher-Yates shuffle on a fresh copy of all 3,250 Ancholik Gaan video IDs.
+ * Avoids repeating the previous entry's first video (persisted in localStorage
+ * so even full app reloads start with a different first video).
+ */
+export function shuffleAncholikIds(previousFirstId?: string | null): string[] {
+  const copy = [...ANCHOLIK_GAAN_VIDEO_IDS];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+
+  let prev = previousFirstId ?? null;
+  if (!prev) {
+    try {
+      prev = window.localStorage.getItem(LAST_FIRST_STORAGE_KEY);
+    } catch {
+      prev = null;
+    }
+  }
+
+  if (prev && copy.length > 1 && copy[0] === prev) {
+    const swapIdx = 1 + Math.floor(Math.random() * (copy.length - 1));
+    const tmp = copy[0];
+    copy[0] = copy[swapIdx];
+    copy[swapIdx] = tmp;
+  }
+
+  try {
+    window.localStorage.setItem(LAST_FIRST_STORAGE_KEY, copy[0]);
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+
+  return copy;
+}
+
 export function buildAncholikSong(videoId: string, meta?: VideoMetaTuple): Song {
   const thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
   const url = `https://www.youtube.com/watch?v=${videoId}`;
